@@ -1,0 +1,31 @@
+package com.rigozdev.pichanguinha_fc.repository;
+
+import com.rigozdev.pichanguinha_fc.entity.Match;
+import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface MatchRepository extends JpaRepository<Match, Long> {
+
+	Optional<Match> findByProviderAndExternalId(String provider, String externalId);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	List<Match> findByCompetitionCodeIgnoreCaseOrderByUtcDateAsc(String competitionCode);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	List<Match> findByCompetitionCodeIgnoreCaseAndStatusOrderByUtcDateAsc(String competitionCode, MatchStatus status);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	List<Match> findByCompetitionCodeIgnoreCaseAndMatchdayOrderByUtcDateAsc(String competitionCode, Integer matchday);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	List<Match> findByStatusInOrderByUtcDateAsc(Collection<MatchStatus> statuses);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	Optional<Match> findWithDetailsById(Long id);
+
+	long countByStatusIn(Collection<MatchStatus> statuses);
+}

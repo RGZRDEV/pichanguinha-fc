@@ -1,0 +1,56 @@
+# ==============================================================================
+# Pichanguinha FC — Entorno local con Docker Compose
+# ==============================================================================
+# Comandos útiles:
+#   docker compose up -d      -> Levanta PostgreSQL y Adminer en segundo plano
+#   docker compose ps         -> Verifica estado y salud de los contenedores
+#   docker compose logs -f    -> Ve los logs en tiempo real
+#   docker compose down       -> Detiene y elimina contenedores (los datos siguen en el volumen)
+#   docker compose down -v    -> Detiene contenedores Y borra todos los datos del volumen
+# ==============================================================================
+
+services:
+  # 1. Base de datos relacional PostgreSQL 16
+  postgres:
+    image: postgres:16-alpine
+    container_name: pichanguinha-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pichanguinha_fc}
+      POSTGRES_USER: ${POSTGRES_USER:-pichanguinha}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in local environment}
+    ports:
+      # PuertoHost:PuertoContenedor -> accesible en localhost:5432
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Volumen persistente: evita perder las tablas cuando apagas el contenedor
+      - pichanguinha_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pichanguinha} -d ${POSTGRES_DB:-pichanguinha_fc}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - pichanguinha-net
+
+  # 2. Adminer: interfaz web liviana para ver tablas y ejecutar SQL (http://localhost:8081)
+  adminer:
+    image: adminer:latest
+    container_name: pichanguinha-adminer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${ADMINER_PORT:-8081}:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    networks:
+      - pichanguinha-net
+
+volumes:
+  pichanguinha_pgdata:
+
+networks:
+  pichanguinha-net:
+    driver: bridge
