@@ -12,7 +12,8 @@ Backend en **Java 25 + Spring Boot 4.2 + PostgreSQL 16 (Docker)** para ingerir, 
 
 ## Variables de entorno requeridas
 
-Define estas variables en tu entorno local (nunca subas archivos de variables de entorno al repositorio):
+Define estas variables en tu entorno local copiando `.env.example` a `.env` (nunca subas `.env` con secretos reales al repositorio).
+Para la guía completa de entornos (pruebas vs producción) y despliegue en **Railway + Vercel**, revisa [`DEPLOY.md`](./DEPLOY.md) y `.env.production.example`.
 
 | Variable | Descripción |
 | :--- | :--- |

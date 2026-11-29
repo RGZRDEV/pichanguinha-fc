@@ -100,4 +100,12 @@ class SecurityAndApiIntegrationTest {
 						.header("Access-Control-Request-Method", "GET"))
 				.andExpect(status().isForbidden());
 	}
+
+	@Test
+	void sseEndpointDisablesProxyBuffering() throws Exception {
+		mockMvc.perform(get("/api/v1/stream/matches"))
+				.andExpect(status().isOk())
+				.andExpect(header().string("X-Accel-Buffering", "no"))
+				.andExpect(header().string("Cache-Control", "no-cache, no-transform"));
+	}
 }
