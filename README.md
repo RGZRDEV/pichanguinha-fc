@@ -2,6 +2,18 @@
 
 Backend en **Java 25 + Spring Boot 4.2 + PostgreSQL 16 (Docker)** para ingerir, almacenar en una base de datos relacional estructurada y transmitir **en tiempo real (SSE)** resultados, estadísticas y tablas de posiciones de ligas de fútbol (Premier League, CONMEBOL Libertadores, La Liga, Champions League, Serie A).
 
+## 🌐 Demo en Producción
+
+| Componente | URL en producción | Plataforma |
+| :--- | :--- | :--- |
+| **Aplicación Web (Frontend)** | https://pichanguinha-fc-web.vercel.app | Vercel |
+| **API Health Check** | https://pichanguinha-fc-production.up.railway.app/api/v1/health | Railway |
+| **Competiciones (JSON)** | https://pichanguinha-fc-production.up.railway.app/api/v1/competitions | Railway + PostgreSQL 16 |
+| **Partidos en Vivo (JSON)** | https://pichanguinha-fc-production.up.railway.app/api/v1/matches/live | Railway + PostgreSQL 16 |
+
+- **Repositorio Frontend:** https://github.com/RGZRDEV/pichanguinha-fc-web
+- **Guía de despliegue y entornos:** [`DEPLOY.md`](./DEPLOY.md)
+
 ## Stack tecnológico
 
 - **Lenguaje / Runtime:** Java 25 (compila y corre también sobre JDK 26)
