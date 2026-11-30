@@ -7,6 +7,15 @@ import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalMatchS
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalSeason;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalStanding;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalTeam;
+import com.rigozdev.pichanguinha_fc.dto.CompetitionLeadersResponse.PlayerLeader;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.GameInfo;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.LineupPlayer;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.RecentMatchSummary;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.StatCategory;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.StatMetric;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.TeamLineup;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.TeamRecentForm;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.TimelineEvent;
 import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
 import com.rigozdev.pichanguinha_fc.exception.ExternalProviderException;
 import com.rigozdev.pichanguinha_fc.exception.ResourceNotFoundException;
@@ -23,7 +32,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -281,6 +292,465 @@ public class EspnFootballClient implements FootballDataProvider {
 		}
 
 		return allStandings;
+	}
+
+	@Override
+	public Optional<ExternalMatchInsights> fetchMatchInsights(String competitionCode, String externalMatchId) {
+		if (externalMatchId == null || externalMatchId.isBlank()) {
+			return Optional.empty();
+		}
+		LeagueSpec spec = LEAGUES.get(competitionCode.trim().toUpperCase(Locale.ROOT));
+		if (spec == null) {
+			return Optional.empty();
+		}
+		EspnSummaryPayload summary;
+		try {
+			summary = siteClient.get()
+					.uri("/{slug}/summary?event={eventId}", spec.slug(), externalMatchId.trim())
+					.retrieve()
+					.body(EspnSummaryPayload.class);
+		} catch (RestClientException ex) {
+			log.warn("ESPN match summary fetch failed for {}/{}: {}", spec.code(), externalMatchId, ex.getMessage());
+			return Optional.empty();
+		}
+		if (summary == null) {
+			return Optional.empty();
+		}
+
+		EspnBoxscoreTeam homeBox = findBoxscoreTeam(summary.boxscore(), "home", 0);
+		EspnBoxscoreTeam awayBox = findBoxscoreTeam(summary.boxscore(), "away", 1);
+		String homeTeamId = resolveTeamId(homeBox != null ? homeBox.team() : null, summary.rosters(), "home");
+		String awayTeamId = resolveTeamId(awayBox != null ? awayBox.team() : null, summary.rosters(), "away");
+
+		GameInfo gameInfo = mapGameInfo(summary.gameInfo());
+		List<StatCategory> statCategories = buildStatCategories(homeBox, awayBox);
+		List<TimelineEvent> events = mapKeyEvents(summary.keyEvents(), homeTeamId, awayTeamId);
+		List<TeamLineup> lineups = mapLineups(summary.rosters());
+		List<TeamRecentForm> recentForm = mapLastFiveGames(summary.lastFiveGames(), homeTeamId, awayTeamId);
+
+		return Optional.of(new ExternalMatchInsights(gameInfo, statCategories, events, lineups, recentForm));
+	}
+
+	@Override
+	public Optional<ExternalCompetitionLeaders> fetchCompetitionLeaders(String competitionCode) {
+		LeagueSpec spec = LEAGUES.get(competitionCode.trim().toUpperCase(Locale.ROOT));
+		if (spec == null) {
+			return Optional.empty();
+		}
+		EspnLeagueStatisticsPayload payload;
+		try {
+			payload = siteClient.get()
+					.uri("/{slug}/statistics", spec.slug())
+					.retrieve()
+					.body(EspnLeagueStatisticsPayload.class);
+		} catch (RestClientException ex) {
+			log.warn("ESPN league statistics fetch failed for {}: {}", spec.code(), ex.getMessage());
+			return Optional.empty();
+		}
+		if (payload == null || payload.stats() == null || payload.stats().isEmpty()) {
+			return Optional.empty();
+		}
+
+		List<PlayerLeader> topScorers = List.of();
+		List<PlayerLeader> topAssists = List.of();
+		for (EspnLeaderCategory cat : payload.stats()) {
+			if (cat == null || cat.name() == null || cat.leaders() == null) {
+				continue;
+			}
+			if ("goalsLeaders".equalsIgnoreCase(cat.name())) {
+				topScorers = mapLeaders(cat.leaders(), true);
+			} else if ("assistsLeaders".equalsIgnoreCase(cat.name())) {
+				topAssists = mapLeaders(cat.leaders(), false);
+			}
+		}
+
+		return Optional.of(new ExternalCompetitionLeaders(topScorers, topAssists));
+	}
+
+	private EspnBoxscoreTeam findBoxscoreTeam(EspnBoxscore boxscore, String side, int fallbackIdx) {
+		if (boxscore == null || boxscore.teams() == null || boxscore.teams().isEmpty()) {
+			return null;
+		}
+		for (EspnBoxscoreTeam bt : boxscore.teams()) {
+			if (bt != null && side.equalsIgnoreCase(bt.homeAway())) {
+				return bt;
+			}
+		}
+		return boxscore.teams().size() > fallbackIdx ? boxscore.teams().get(fallbackIdx) : null;
+	}
+
+	private String resolveTeamId(EspnTeam boxTeam, List<EspnRoster> rosters, String side) {
+		if (boxTeam != null && boxTeam.id() != null) {
+			return boxTeam.id();
+		}
+		if (rosters != null) {
+			for (EspnRoster r : rosters) {
+				if (r != null && side.equalsIgnoreCase(r.homeAway()) && r.team() != null && r.team().id() != null) {
+					return r.team().id();
+				}
+			}
+		}
+		return null;
+	}
+
+	private GameInfo mapGameInfo(EspnGameInfo info) {
+		if (info == null) {
+			return null;
+		}
+		String venue = info.venue() != null ? info.venue().fullName() : null;
+		Integer attendance = (info.attendance() != null && info.attendance() > 0) ? info.attendance() : null;
+		String referee = (info.officials() != null && !info.officials().isEmpty())
+				? info.officials().getFirst().displayName()
+				: null;
+		if (venue == null && attendance == null && referee == null) {
+			return null;
+		}
+		return new GameInfo(venue, attendance, referee);
+	}
+
+	private List<StatCategory> buildStatCategories(EspnBoxscoreTeam homeBox, EspnBoxscoreTeam awayBox) {
+		if (homeBox == null || awayBox == null
+				|| homeBox.statistics() == null || awayBox.statistics() == null
+				|| homeBox.statistics().isEmpty() || awayBox.statistics().isEmpty()) {
+			return List.of();
+		}
+
+		Map<String, String> h = indexBoxStats(homeBox.statistics());
+		Map<String, String> a = indexBoxStats(awayBox.statistics());
+
+		List<StatCategory> categories = new ArrayList<>();
+
+		List<StatMetric> attack = new ArrayList<>();
+		addPctMetric(attack, "possessionPct", "Posesión", h.get("possessionPct"), a.get("possessionPct"));
+		addCountMetric(attack, "totalShots", "Remates totales", h.get("totalShots"), a.get("totalShots"));
+		addCountMetric(attack, "shotsOnTarget", "Remates al arco", h.get("shotsOnTarget"), a.get("shotsOnTarget"));
+		addRatioPctMetric(attack, "shotPct", "Precisión de disparo", h.get("shotPct"), a.get("shotPct"));
+		addCountMetric(attack, "blockedShots", "Remates bloqueados", h.get("blockedShots"), a.get("blockedShots"));
+		addCountMetric(attack, "wonCorners", "Tiros de esquina", h.get("wonCorners"), a.get("wonCorners"));
+		addCountMetric(attack, "offsides", "Fueras de juego", h.get("offsides"), a.get("offsides"));
+		Integer hPenShots = parseRoundedInt(h.get("penaltyKickShots"));
+		Integer aPenShots = parseRoundedInt(a.get("penaltyKickShots"));
+		if ((hPenShots != null && hPenShots > 0) || (aPenShots != null && aPenShots > 0)) {
+			addFractionMetric(attack, "penalties", "Penales",
+					h.get("penaltyKickGoals"), h.get("penaltyKickShots"),
+					a.get("penaltyKickGoals"), a.get("penaltyKickShots"));
+		}
+		if (!attack.isEmpty()) {
+			categories.add(new StatCategory("ATTACK", "Ataque", attack));
+		}
+
+		List<StatMetric> passing = new ArrayList<>();
+		addFractionMetric(passing, "passes", "Pases precisos",
+				h.get("accuratePasses"), h.get("totalPasses"),
+				a.get("accuratePasses"), a.get("totalPasses"));
+		addFractionMetric(passing, "crosses", "Centros precisos",
+				h.get("accurateCrosses"), h.get("totalCrosses"),
+				a.get("accurateCrosses"), a.get("totalCrosses"));
+		addFractionMetric(passing, "longBalls", "Balones largos",
+				h.get("accurateLongBalls"), h.get("totalLongBalls"),
+				a.get("accurateLongBalls"), a.get("totalLongBalls"));
+		if (!passing.isEmpty()) {
+			categories.add(new StatCategory("PASSING", "Pases y distribución", passing));
+		}
+
+		List<StatMetric> defense = new ArrayList<>();
+		addCountMetric(defense, "saves", "Atajadas", h.get("saves"), a.get("saves"));
+		addFractionMetric(defense, "tackles", "Entradas efectivas",
+				h.get("effectiveTackles"), h.get("totalTackles"),
+				a.get("effectiveTackles"), a.get("totalTackles"));
+		addCountMetric(defense, "interceptions", "Intercepciones", h.get("interceptions"), a.get("interceptions"));
+		addCountMetric(defense, "clearances", "Despejes",
+				h.getOrDefault("effectiveClearance", h.get("totalClearance")),
+				a.getOrDefault("effectiveClearance", a.get("totalClearance")));
+		if (!defense.isEmpty()) {
+			categories.add(new StatCategory("DEFENSE", "Defensa y portería", defense));
+		}
+
+		List<StatMetric> discipline = new ArrayList<>();
+		addCountMetric(discipline, "foulsCommitted", "Faltas cometidas", h.get("foulsCommitted"), a.get("foulsCommitted"));
+		addCountMetric(discipline, "yellowCards", "Tarjetas amarillas", h.get("yellowCards"), a.get("yellowCards"));
+		addCountMetric(discipline, "redCards", "Tarjetas rojas", h.get("redCards"), a.get("redCards"));
+		if (!discipline.isEmpty()) {
+			categories.add(new StatCategory("DISCIPLINE", "Disciplina", discipline));
+		}
+
+		return categories;
+	}
+
+	private static Map<String, String> indexBoxStats(List<EspnCompetitorStat> stats) {
+		Map<String, String> map = new LinkedHashMap<>();
+		for (EspnCompetitorStat s : stats) {
+			if (s != null && s.name() != null && s.displayValue() != null) {
+				map.put(s.name(), s.displayValue().trim());
+			}
+		}
+		return map;
+	}
+
+	private static void addPctMetric(List<StatMetric> list, String key, String label, String rawH, String rawA) {
+		Double hVal = parseDouble(rawH);
+		Double aVal = parseDouble(rawA);
+		if (hVal == null && aVal == null) return;
+		double hv = hVal != null ? hVal : 50.0;
+		double av = aVal != null ? aVal : 50.0;
+		list.add(new StatMetric(key, label, Math.round(hv) + "%", Math.round(av) + "%", sharePct(hv, av)));
+	}
+
+	private static void addRatioPctMetric(List<StatMetric> list, String key, String label, String rawH, String rawA) {
+		Double hVal = parseDouble(rawH);
+		Double aVal = parseDouble(rawA);
+		if (hVal == null && aVal == null) return;
+		double hv = hVal != null ? (hVal <= 1.0 ? hVal * 100.0 : hVal) : 0.0;
+		double av = aVal != null ? (aVal <= 1.0 ? aVal * 100.0 : aVal) : 0.0;
+		list.add(new StatMetric(key, label, Math.round(hv) + "%", Math.round(av) + "%", sharePct(hv, av)));
+	}
+
+	private static void addCountMetric(List<StatMetric> list, String key, String label, String rawH, String rawA) {
+		Integer hVal = parseRoundedInt(rawH);
+		Integer aVal = parseRoundedInt(rawA);
+		if (hVal == null && aVal == null) return;
+		int hv = hVal != null ? hVal : 0;
+		int av = aVal != null ? aVal : 0;
+		list.add(new StatMetric(key, label, String.valueOf(hv), String.valueOf(av), sharePct(hv, av)));
+	}
+
+	private static void addFractionMetric(
+			List<StatMetric> list,
+			String key,
+			String label,
+			String rawHAcc,
+			String rawHTot,
+			String rawAAcc,
+			String rawATot
+	) {
+		Integer hAcc = parseRoundedInt(rawHAcc);
+		Integer hTot = parseRoundedInt(rawHTot);
+		Integer aAcc = parseRoundedInt(rawAAcc);
+		Integer aTot = parseRoundedInt(rawATot);
+		if (hTot == null && aTot == null) return;
+		int ha = hAcc != null ? hAcc : 0;
+		int ht = hTot != null ? hTot : 0;
+		int aa = aAcc != null ? aAcc : 0;
+		int at = aTot != null ? aTot : 0;
+		String hDisp = ht > 0 ? ha + "/" + ht + " (" + Math.round((ha * 100.0) / ht) + "%)" : String.valueOf(ha);
+		String aDisp = at > 0 ? aa + "/" + at + " (" + Math.round((aa * 100.0) / at) + "%)" : String.valueOf(aa);
+		list.add(new StatMetric(key, label, hDisp, aDisp, sharePct(ha, aa)));
+	}
+
+	private static double sharePct(double home, double away) {
+		double total = home + away;
+		return total <= 0 ? 50.0 : Math.round((home / total) * 1000.0) / 10.0;
+	}
+
+	private static Double parseDouble(String raw) {
+		if (raw == null || raw.isBlank()) return null;
+		try {
+			return Double.parseDouble(raw.trim().replace("%", "").replace("+", ""));
+		} catch (NumberFormatException ex) {
+			return null;
+		}
+	}
+
+	private List<TimelineEvent> mapKeyEvents(List<EspnKeyEvent> keyEvents, String homeTeamId, String awayTeamId) {
+		if (keyEvents == null || keyEvents.isEmpty()) {
+			return List.of();
+		}
+		List<TimelineEvent> result = new ArrayList<>();
+		for (EspnKeyEvent ke : keyEvents) {
+			if (ke == null || ke.type() == null || ke.type().text() == null) {
+				continue;
+			}
+			String rawType = ke.type().text().trim();
+			String lower = rawType.toLowerCase(Locale.ROOT);
+			String mappedType;
+			if (Boolean.TRUE.equals(ke.scoringPlay()) || lower.contains("goal")) {
+				if (lower.contains("own goal")) {
+					mappedType = "OWN_GOAL";
+				} else if (lower.contains("penalty")) {
+					mappedType = "PENALTY_GOAL";
+				} else {
+					mappedType = "GOAL";
+				}
+			} else if (lower.contains("second yellow")) {
+				mappedType = "SECOND_YELLOW";
+			} else if (lower.contains("red card") || Boolean.TRUE.equals(ke.redCard())) {
+				mappedType = "RED_CARD";
+			} else if (lower.contains("yellow card") || Boolean.TRUE.equals(ke.yellowCard())) {
+				mappedType = "YELLOW_CARD";
+			} else if (lower.contains("substitution")) {
+				mappedType = "SUBSTITUTION";
+			} else if (lower.contains("var")) {
+				mappedType = "VAR";
+			} else if (lower.equals("halftime")) {
+				mappedType = "HALFTIME";
+			} else if (lower.contains("end regular time") || lower.contains("full time")) {
+				mappedType = "FULLTIME";
+			} else {
+				continue;
+			}
+
+			String teamId = ke.team() != null ? ke.team().id() : null;
+			String side = "neutral";
+			if (teamId != null && teamId.equals(homeTeamId)) {
+				side = "home";
+			} else if (teamId != null && teamId.equals(awayTeamId)) {
+				side = "away";
+			}
+
+			String primary = null;
+			String secondary = null;
+			if (ke.participants() != null && !ke.participants().isEmpty()) {
+				EspnParticipant p0 = ke.participants().get(0);
+				if (p0 != null && p0.athlete() != null) {
+					primary = p0.athlete().displayName();
+				}
+				if (ke.participants().size() > 1) {
+					EspnParticipant p1 = ke.participants().get(1);
+					if (p1 != null && p1.athlete() != null) {
+						secondary = p1.athlete().displayName();
+					}
+				}
+			}
+
+			String clock = ke.clock() != null ? ke.clock().displayValue() : null;
+			Integer period = ke.period() != null ? ke.period().number() : null;
+			result.add(new TimelineEvent(mappedType, clock, period, side, primary, secondary, rawType));
+		}
+		return result;
+	}
+
+	private List<TeamLineup> mapLineups(List<EspnRoster> rosters) {
+		if (rosters == null || rosters.isEmpty()) {
+			return List.of();
+		}
+		List<TeamLineup> lineups = new ArrayList<>();
+		for (EspnRoster roster : rosters) {
+			if (roster == null || roster.roster() == null || roster.roster().isEmpty()) {
+				continue;
+			}
+			String side = "away".equalsIgnoreCase(roster.homeAway()) ? "away" : "home";
+			String teamName = roster.team() != null
+					? nonBlank(roster.team().shortDisplayName(), roster.team().displayName())
+					: side;
+			List<LineupPlayer> starters = new ArrayList<>();
+			List<LineupPlayer> substitutes = new ArrayList<>();
+			for (EspnRosterEntry entry : roster.roster()) {
+				if (entry == null || entry.athlete() == null || entry.athlete().displayName() == null) {
+					continue;
+				}
+				LineupPlayer player = new LineupPlayer(
+						entry.athlete().displayName(),
+						entry.jersey(),
+						entry.position() != null ? entry.position().abbreviation() : null,
+						entry.formationPlace(),
+						Boolean.TRUE.equals(entry.subbedIn()),
+						Boolean.TRUE.equals(entry.subbedOut())
+				);
+				if (Boolean.TRUE.equals(entry.starter())) {
+					starters.add(player);
+				} else {
+					substitutes.add(player);
+				}
+			}
+			starters.sort(Comparator.comparingInt(p -> p.formationPlace() != null ? p.formationPlace() : 99));
+			lineups.add(new TeamLineup(side, teamName, roster.formation(), starters, substitutes));
+		}
+		lineups.sort(Comparator.comparingInt(l -> "home".equals(l.side()) ? 0 : 1));
+		return lineups;
+	}
+
+	private List<TeamRecentForm> mapLastFiveGames(
+			List<EspnLastFiveTeam> lastFiveGames,
+			String homeTeamId,
+			String awayTeamId
+	) {
+		if (lastFiveGames == null || lastFiveGames.isEmpty()) {
+			return List.of();
+		}
+		List<TeamRecentForm> forms = new ArrayList<>();
+		for (int i = 0; i < lastFiveGames.size(); i++) {
+			EspnLastFiveTeam entry = lastFiveGames.get(i);
+			if (entry == null || entry.events() == null || entry.events().isEmpty()) {
+				continue;
+			}
+			String teamId = entry.team() != null ? entry.team().id() : null;
+			String side;
+			if (teamId != null && teamId.equals(homeTeamId)) {
+				side = "home";
+			} else if (teamId != null && teamId.equals(awayTeamId)) {
+				side = "away";
+			} else {
+				side = i == 0 ? "home" : "away";
+			}
+			String teamName = entry.team() != null
+					? nonBlank(entry.team().shortDisplayName(), entry.team().displayName())
+					: side;
+			List<RecentMatchSummary> matches = new ArrayList<>();
+			for (EspnLastFiveEvent ev : entry.events()) {
+				if (ev == null) continue;
+				String opp = ev.opponent() != null
+						? nonBlank(ev.opponent().shortDisplayName(), ev.opponent().abbreviation())
+						: "Rival";
+				String res = ev.gameResult() != null ? ev.gameResult().trim().toUpperCase(Locale.ROOT) : "";
+				boolean isHome = "vs".equalsIgnoreCase(ev.atVs());
+				String teamPerspectiveScore = formatTeamPerspectiveScore(ev, isHome);
+				String compName = (ev.leagueAbbreviation() != null && !ev.leagueAbbreviation().isBlank())
+						? ev.leagueAbbreviation().trim()
+						: null;
+				matches.add(new RecentMatchSummary(opp, teamPerspectiveScore, res, isHome, compName));
+			}
+			if (!matches.isEmpty()) {
+				forms.add(new TeamRecentForm(side, teamName, matches));
+			}
+		}
+		forms.sort(Comparator.comparingInt(f -> "home".equals(f.side()) ? 0 : 1));
+		return forms;
+	}
+
+	private static String formatTeamPerspectiveScore(EspnLastFiveEvent ev, boolean isHome) {
+		Integer h = parseScore(ev.homeTeamScore());
+		Integer a = parseScore(ev.awayTeamScore());
+		if (h != null && a != null) {
+			return isHome ? (h + "-" + a) : (a + "-" + h);
+		}
+		return ev.score();
+	}
+
+	private List<PlayerLeader> mapLeaders(List<EspnLeaderEntry> entries, boolean isGoals) {
+		List<PlayerLeader> leaders = new ArrayList<>();
+		int rank = 1;
+		for (EspnLeaderEntry entry : entries) {
+			if (rank > 15) break;
+			if (entry == null || entry.athlete() == null || entry.athlete().displayName() == null) {
+				continue;
+			}
+			EspnLeaderAthlete athlete = entry.athlete();
+			String teamName = athlete.team() != null
+					? nonBlank(athlete.team().shortDisplayName(), athlete.team().displayName())
+					: "";
+			String crestUrl = (athlete.team() != null && athlete.team().logos() != null && !athlete.team().logos().isEmpty())
+					? athlete.team().logos().getFirst().href()
+					: null;
+			Map<String, EspnStat> statMap = indexStats(athlete.statistics());
+			int appearances = statInt(statMap, "appearances", 0);
+			int goals = statInt(statMap, "totalGoals", 0);
+			int assists = statInt(statMap, "goalAssists", 0);
+			int primaryVal = isGoals ? goals : assists;
+			if (primaryVal <= 0 && entry.value() != null) {
+				primaryVal = (int) Math.round(entry.value());
+			}
+			leaders.add(new PlayerLeader(
+					rank++,
+					athlete.displayName(),
+					teamName,
+					crestUrl,
+					appearances,
+					goals,
+					assists,
+					primaryVal
+			));
+		}
+		return leaders;
 	}
 
 	private boolean shouldRefreshSeasonForms(String competitionCode) {
@@ -698,4 +1168,79 @@ public class EspnFootballClient implements FootballDataProvider {
 	record EspnStandingChild(String name, String abbreviation, EspnStandingsBlock standings) {}
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	record EspnStandingsPayload(List<EspnStandingChild> children) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnBoxscoreTeam(EspnTeam team, String homeAway, List<EspnCompetitorStat> statistics) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnBoxscore(List<EspnBoxscoreTeam> teams) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnVenue(String fullName) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnOfficial(String displayName) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnGameInfo(EspnVenue venue, Integer attendance, List<EspnOfficial> officials) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnEventType(String text) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnClock(String displayValue) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnPeriod(Integer number) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnAthleteRef(String displayName) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnParticipant(EspnAthleteRef athlete) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnKeyEvent(
+			EspnEventType type,
+			EspnClock clock,
+			EspnPeriod period,
+			EspnTeam team,
+			Boolean scoringPlay,
+			Boolean yellowCard,
+			Boolean redCard,
+			List<EspnParticipant> participants
+	) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnPosition(String abbreviation) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnRosterEntry(
+			EspnAthleteRef athlete,
+			String jersey,
+			Boolean starter,
+			EspnPosition position,
+			Integer formationPlace,
+			Boolean subbedIn,
+			Boolean subbedOut
+	) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnRoster(EspnTeam team, String homeAway, String formation, List<EspnRosterEntry> roster) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnLastFiveEvent(
+			String score,
+			String homeTeamScore,
+			String awayTeamScore,
+			String gameResult,
+			String atVs,
+			String leagueAbbreviation,
+			EspnTeam opponent
+	) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnLastFiveTeam(EspnTeam team, List<EspnLastFiveEvent> events) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnSummaryPayload(
+			EspnBoxscore boxscore,
+			EspnGameInfo gameInfo,
+			List<EspnKeyEvent> keyEvents,
+			List<EspnRoster> rosters,
+			List<EspnLastFiveTeam> lastFiveGames
+	) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnLeaderAthlete(String displayName, EspnTeam team, List<EspnStat> statistics) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnLeaderEntry(Double value, String displayValue, EspnLeaderAthlete athlete) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnLeaderCategory(String name, String displayName, List<EspnLeaderEntry> leaders) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnLeagueStatisticsPayload(List<EspnLeaderCategory> stats) {}
 }

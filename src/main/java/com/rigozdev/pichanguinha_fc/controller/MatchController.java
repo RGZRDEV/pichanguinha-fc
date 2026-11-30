@@ -1,6 +1,8 @@
 package com.rigozdev.pichanguinha_fc.controller;
 
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse;
 import com.rigozdev.pichanguinha_fc.dto.MatchResponse;
+import com.rigozdev.pichanguinha_fc.service.MatchInsightsService;
 import com.rigozdev.pichanguinha_fc.service.QueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -15,13 +17,15 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/matches")
-@Tag(name = "Matches", description = "Consulta de partidos en vivo y detalle individual de partido")
+@Tag(name = "Matches", description = "Consulta de partidos en vivo, detalle individual y Match Center completo")
 public class MatchController {
 
 	private final QueryService queryService;
+	private final MatchInsightsService matchInsightsService;
 
-	public MatchController(QueryService queryService) {
+	public MatchController(QueryService queryService, MatchInsightsService matchInsightsService) {
 		this.queryService = queryService;
+		this.matchInsightsService = matchInsightsService;
 	}
 
 	@GetMapping("/live")
@@ -49,5 +53,22 @@ public class MatchController {
 			@PathVariable Long id
 	) {
 		return queryService.getMatchById(id);
+	}
+
+	@GetMapping("/{id}/details")
+	@Operation(
+			summary = "Obtener Match Center completo del partido",
+			description = "Retorna estadísticas agrupadas (ataque, pases, defensa, disciplina), cronología de eventos, alineaciones con formación táctica, ficha del estadio/árbitro y previa de últimos 5 partidos (con caché TTL)."
+	)
+	@ApiResponses({
+			@ApiResponse(responseCode = "200", description = "Match Center obtenido"),
+			@ApiResponse(responseCode = "400", description = "ID de partido inválido"),
+			@ApiResponse(responseCode = "404", description = "Partido no encontrado")
+	})
+	public MatchDetailResponse getMatchDetails(
+			@Parameter(description = "ID interno del partido", example = "1")
+			@PathVariable Long id
+	) {
+		return matchInsightsService.getMatchDetail(id);
 	}
 }

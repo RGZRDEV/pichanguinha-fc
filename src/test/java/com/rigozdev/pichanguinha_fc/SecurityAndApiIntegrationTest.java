@@ -93,6 +93,28 @@ class SecurityAndApiIntegrationTest {
 		mockMvc.perform(get("/api/v1/matches/live"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$", hasSize(greaterThan(0))));
+
+		// 5. Nuevos endpoints de Match Center y Líderes de liga
+		mockMvc.perform(get("/api/v1/competitions/PL/leaders"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.competitionCode", is("PL")))
+				.andExpect(jsonPath("$.topScorers", hasSize(greaterThan(0))))
+				.andExpect(jsonPath("$.topAssists", hasSize(greaterThan(0))));
+
+		String matchesJson = mockMvc.perform(get("/api/v1/competitions/PL/matches"))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String firstMatchId = matchesJson.replaceAll("(?s).*?\"id\":(\\d+).*", "$1");
+
+		mockMvc.perform(get("/api/v1/matches/" + firstMatchId + "/details"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.venueInfo.venueName", is("Estadio Simulado Arena")))
+				.andExpect(jsonPath("$.statCategories", hasSize(greaterThan(0))))
+				.andExpect(jsonPath("$.events", hasSize(greaterThan(0))))
+				.andExpect(jsonPath("$.lineups", hasSize(2)))
+				.andExpect(jsonPath("$.recentForm", hasSize(2)));
 	}
 
 	@Test
