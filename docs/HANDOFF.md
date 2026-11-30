@@ -5,12 +5,18 @@
 ## Estado Actual
 
 - **Última actualización:** 2026-11-30 (desde Windows)
-- **Rama activa:** `develop` (versión `0.2.0` commiteada tras code review)
-- **Último hito:** Soporte para `CHI`, `ARG` y `MLS` en ESPN, bootstrap incremental en `SyncService`, hardening de seguridad/estabilidad (`RateLimitFilter`, timeouts HTTP, pool de scheduler, manejo integral RFC 7807 en `GlobalExceptionHandler`), documentación **Swagger / OpenAPI 3** (`/swagger-ui.html`, `/v3/api-docs`) y versionado independiente `0.2.0` expuesto en `GET /api/v1/health`.
+- **Rama activa:** `develop` (alineada con `main` en `v0.3.0`, rama `feat/standings-groups-zones` publicada en GitHub)
+- **Último hito:** Release **`v0.3.0`** — Migración Flyway `V2` para conferencias/grupos y zonas de clasificación/descenso (`StandingZoneResolver`), corrección de ordenamiento real por `rank` en `MLS`/`ARG` y cálculo de rachas puras por liga desde partidos finalizados de la temporada activa.
 
 ## Completado Recientemente
 
-- **Nuevas ligas y sincronización robusta:**
+- **Tablas multi-grupo, zonas de clasificación y rachas puras por liga (`v0.3.0`):**
+  - Migración `V2__standings_groups_and_zones.sql` (`group_name`, `group_order`, `zone_code`, `zone_label`).
+  - `StandingZone` + `StandingZoneResolver` (prioridad a `entry.note` oficial de ESPN + reglas de respaldo para `CHI`, `ARG`, `MLS`, `CLI`, `CL`, `PL`, `PD`, `SA`, `BL1`).
+  - `EspnFootballClient`: ordenamiento por `stats.rank` real dentro de cada grupo/conferencia y cálculo de últimos 5 partidos exclusivamente desde partidos `post` de la temporada activa (TTL 10 min), descartando `competitor.form` mezclado entre torneos.
+  - `SyncService`: limpieza de `form` heredados inválidos y ordenamiento `(groupOrder, position)`.
+  - 19 tests en verde (`StandingZoneResolverTest`, `EspnFootballClientTest`, `SecurityAndApiIntegrationTest`, `RateLimitFilterTest`).
+- **Nuevas ligas, Swagger OpenAPI y hardening (`v0.2.0`):**
   - `EspnFootballClient`: soporte para `CHI` (`chi.1`), `ARG` (`arg.1`) y `MLS` (`usa.1`), truncamiento defensivo según esquema PostgreSQL y timeouts HTTP (`5s` connect / `10s` read, igual en `FootballDataOrgClient`).
   - `SyncService.bootstrapOnStartup()`: detecta y sincroniza automáticamente competencias nuevas faltantes en PostgreSQL usando proxy Spring (`ObjectProvider<SyncService>`).
   - `AdaptivePollingScheduler`: aislamiento de errores por liga durante ciclos idle + `spring.task.scheduling.pool.size=4`.
