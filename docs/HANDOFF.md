@@ -5,57 +5,58 @@
 ## Estado Actual
 
 - **Última actualización:** 2026-11-30 (desde Windows)
-- **Rama activa:** `develop` (alineada con `main` en `v0.4.0`, rama `feat/match-center-and-stats` publicada en GitHub)
-- **Último hito:** Release **`v0.4.0`** — Match Center completo (`GET /api/v1/matches/{id}/details` con 28 estadísticas agrupadas, cronología de eventos, alineaciones/formaciones, estadio/árbitro y previa de últimos 5) + Líderes de liga (`GET /api/v1/competitions/{code}/leaders` con Top 15 goleadores y asistidores) con caché TTL en `MatchInsightsService`.
+- **Estado de Git:**
+  - Rama activa: `develop` (sincronizada con `origin/develop`)
+  - Última release estable en `main`: **`v0.4.0`** (`3a60fb5` en `main`, `c54b092` en `develop`)
+  - Ramas de feature publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`
+- **Último hito:** Release **`v0.4.0`** desplegada a `main` — Match Center completo (`GET /api/v1/matches/{id}/details`) + Líderes de liga (`GET /api/v1/competitions/{code}/leaders`) con caché TTL y documentación Swagger/OpenAPI.
 
 ## Completado Recientemente
 
-- **Match Center y Estadísticas de Liga (`v0.4.0`):**
-  - Nuevos DTOs `MatchDetailResponse` y `CompetitionLeadersResponse`, más `MatchInsightsService` con caché TTL acotada (`20s`/`5m`/`6h`/`15m`) y fallback a estadísticas persistidas.
-  - `EspnFootballClient` y `SimulatedLiveProvider`: parsing de `summary?event={id}` (`boxscore`, `keyEvents`, `rosters`, `gameInfo`, `lastFiveGames` con marcador desde perspectiva del equipo y competición) y `/{slug}/statistics` (`goalsLeaders`/`assistsLeaders`).
-  - Endpoints `GET /api/v1/matches/{id}/details` y `GET /api/v1/competitions/{code}/leaders` documentados en Swagger y cubiertos en `EspnFootballClientTest` y `SecurityAndApiIntegrationTest`.
-- **Tablas multi-grupo, zonas de clasificación y rachas puras por liga (`v0.3.0`):**
-  - Migración `V2__standings_groups_and_zones.sql` (`group_name`, `group_order`, `zone_code`, `zone_label`).
-  - `StandingZone` + `StandingZoneResolver` (prioridad a `entry.note` oficial de ESPN + reglas de respaldo para `CHI`, `ARG`, `MLS`, `CLI`, `CL`, `PL`, `PD`, `SA`, `BL1`).
-  - `EspnFootballClient`: ordenamiento por `stats.rank` real dentro de cada grupo/conferencia y cálculo de últimos 5 partidos exclusivamente desde partidos `post` de la temporada activa (TTL 10 min), descartando `competitor.form` mezclado entre torneos.
-  - `SyncService`: limpieza de `form` heredados inválidos y ordenamiento `(groupOrder, position)`.
-  - 19 tests en verde (`StandingZoneResolverTest`, `EspnFootballClientTest`, `SecurityAndApiIntegrationTest`, `RateLimitFilterTest`).
-- **Nuevas ligas, Swagger OpenAPI y hardening (`v0.2.0`):**
-  - `EspnFootballClient`: soporte para `CHI` (`chi.1`), `ARG` (`arg.1`) y `MLS` (`usa.1`), truncamiento defensivo según esquema PostgreSQL y timeouts HTTP (`5s` connect / `10s` read, igual en `FootballDataOrgClient`).
-  - `SyncService.bootstrapOnStartup()`: detecta y sincroniza automáticamente competencias nuevas faltantes en PostgreSQL usando proxy Spring (`ObjectProvider<SyncService>`).
-  - `AdaptivePollingScheduler`: aislamiento de errores por liga durante ciclos idle + `spring.task.scheduling.pool.size=4`.
-- **Seguridad, errores RFC 7807, Swagger y versionado `0.2.0`:**
-  - `RateLimitFilter` + `LiveStreamController`: purga periódica de ventanas vencidas en memoria y uso de `request.getRemoteAddr()` con `server.forward-headers-strategy=framework` (resistente a spoofing de `X-Forwarded-For`).
-  - `GlobalExceptionHandler`: cobertura integral RFC 7807 (`400`, `404`/`NoResourceFoundException`, `405`, `409`, `415`, `502`, `500`) y manejo silencioso de desconexiones SSE (`AsyncRequestNotUsableException`).
-  - `OpenApiConfig` + anotaciones OpenAPI en los 5 controladores (`springdoc-openapi-starter-webmvc-ui:3.2.1`) con esquema `X-API-Key` y toggle `APP_SWAGGER_ENABLED`.
-  - Versionado independiente `0.2.0` (`build.gradle` + `springBoot { buildInfo() }`, campo `"version"` en `GET /api/v1/health`, `CHANGELOG.md` y regla en `AGENTS.md`).
-  - Tests ampliados (`EspnFootballClientTest`, `RateLimitFilterTest`, `SecurityAndApiIntegrationTest`).
+- **`v0.4.0` — Match Center y Estadísticas de Liga (`feat/match-center-and-stats`):**
+  - `src/main/java/com/rigozdev/pichanguinha_fc/dto/MatchDetailResponse.java` y `CompetitionLeadersResponse.java`: contratos Java `record` documentados en Swagger.
+  - `src/main/java/com/rigozdev/pichanguinha_fc/client/EspnFootballClient.java` y `SimulatedLiveProvider.java`: parsing de `summary?event={id}` (4 categorías / 28 estadísticas, `keyEvents` de goles/tarjetas/cambios/VAR, `rosters` con formación táctica, `gameInfo` estadio/árbitro/asistencia y `lastFiveGames` con marcador desde perspectiva del equipo y competición) y `/{slug}/statistics` (Top 15 goleadores y asistidores).
+  - `src/main/java/com/rigozdev/pichanguinha_fc/service/MatchInsightsService.java` + `MatchController.java` + `CompetitionController.java`: caché TTL acotada (`20s` vivo / `5m` próximo / `6h` finalizado / `15m` líderes) con fallback a estadísticas persistidas.
+- **`v0.3.0` — Tablas multi-grupo, zonas de clasificación y rachas puras por liga (`feat/standings-groups-zones`):**
+  - Migración `src/main/resources/db/migration/V2__standings_groups_and_zones.sql` (`group_name`, `group_order`, `zone_code`, `zone_label`).
+  - `StandingZone.java` + `StandingZoneResolver.java`: zonas desde `entry.note` oficial de ESPN con reglas de respaldo (`CHI`, `ARG`, `MLS`, `CLI`, `CL`, `PL`, `PD`, `SA`, `BL1`).
+  - `EspnFootballClient.java`: ordenamiento real por `stats.rank` dentro de cada conferencia/zona/grupo y cálculo de últimos 5 partidos exclusivamente desde partidos `post` de la temporada activa (TTL 10 min).
+- **`v0.2.0` — Nuevas ligas (`CHI`, `ARG`, `MLS`), Swagger OpenAPI y hardening:**
+  - Soporte `CHI` (`chi.1`), `ARG` (`arg.1`) y `MLS` (`usa.1`), `APP_TRACKED_COMPETITIONS=PL,CLI,CHI,ARG,MLS,PD,CL,SA`, truncamiento defensivo y bootstrap incremental en `SyncService.java`.
+  - Documentación Swagger/OpenAPI (`OpenApiConfig.java`, `/swagger-ui.html`, `/v3/api-docs`), manejo integral RFC 7807 en `GlobalExceptionHandler.java`, timeouts HTTP (`5s`/`15s`), `spring.task.scheduling.pool.size=4`, `RateLimitFilter.java` con purga de memoria y `request.getRemoteAddr()`, y campo `"version"` en `GET /api/v1/health`.
 
 ## Pendientes Priorizados (Backlog Técnico)
 
 ### Próximo Hito Funcional
-- **Cuentas de usuario, registro e inicio de sesión (Auth):** diseñar esquema Flyway `V2__*.sql`, estrategia JWT/refresh cookie, adaptación de CORS (`Authorization` / `PUT`/`PATCH`/`DELETE` / `allowCredentials`) y endpoints `/api/v1/auth/**`.
+- **Cuentas de usuario, registro e inicio de sesión (Auth):**
+  - Crear nueva rama `feat/auth-accounts` desde `develop`.
+  - Diseñar migración Flyway **`V3__*.sql`** (tablas `users`, roles, refresh tokens / favoritos si aplica — **no usar `V2`**, ya está ocupada por standings).
+  - Adaptar `SecurityConfig.java` (CORS con `Authorization`, métodos `PUT`/`PATCH`/`DELETE`, `allowCredentials` si se usan cookies `HttpOnly`, y `authenticationEntryPoint` para JWT + `X-API-Key` admin).
+  - Endpoints `/api/v1/auth/**` con rate limiting estricto y pruebas de seguridad.
 
-### P0/P1 — Optimizaciones de Backend Pendientes
-- Sacar llamadas HTTP externas fuera de `@Transactional` en `SyncService.java` para no retener conexiones HikariCP.
+### P1 — Optimizaciones de Backend Pendientes
+- Sacar llamadas HTTP externas fuera de `@Transactional` en `src/main/java/com/rigozdev/pichanguinha_fc/service/SyncService.java`.
 - Reconciliar partidos atascados en `IN_PLAY` cuando desaparecen de `fetchLiveMatches()` en `AdaptivePollingScheduler.java` y `FootballDataOrgClient.java`.
 - Eliminar consultas N+1 de estadísticas y temporadas + corregir filtro combinado `status` + `matchday` en `QueryService.java`.
 - Persistir `SyncLog` de fallos con `Propagation.REQUIRES_NEW` en `SyncService.java`.
-- Evitar doble llamada al scoreboard de ESPN por ciclo en `EspnFootballClient.java`.
 - Hacer broadcast SSE asíncrono y cerrar emitters fallidos en `LiveStreamService.java`.
-- Agregar soporte o exclusión en `dev` para `CLI`/`CHI`/`ARG`/`MLS` en `SimulatedLiveProvider.java`.
 
 ### P2 — Calidad y CI/CD
 - Agregar GitHub Actions (`.github/workflows/ci.yml`) ejecutando `./gradlew test`.
-- Ampliar tests unitarios para `LiveStreamService` y `AdaptivePollingScheduler`.
+- Verificar en Railway que `APP_TRACKED_COMPETITIONS` incluya `PL` al inicio (`PL,CLI,CHI,ARG,MLS,PD,CL,SA`) y que `PL` se haya resincronizado tras el deploy de `v0.4.0`.
 
 ## Decisiones Técnicas Vigentes
 
-- Versionado **independiente** por repositorio (SemVer `MAJOR.MINOR.PATCH` en `build.gradle` + `CHANGELOG.md` + tags anotados en `main`), manteniendo `/api/v1` estable para cambios retrocompatibles.
+- **Flujo Git obligatorio:** cada nueva feature se desarrolla en una rama descriptiva `feat/<nombre-feature>` creada desde `develop`, se publica en GitHub (`git push -u origin feat/...`), luego se integra con `--no-ff` a `develop` y finalmente con `--no-ff` a `main` + tag SemVer anotado.
+- **Versionado independiente:** SemVer `MAJOR.MINOR.PATCH` propio del backend en `build.gradle` + `CHANGELOG.md` + `/api/v1/health` (`springBoot { buildInfo() }`), manteniendo `/api/v1` estable para cambios retrocompatibles.
 - No sincronizar `~/.gemini/antigravity-cli` vía nube entre macOS y Windows; toda la continuidad vive en Git (`AGENTS.md` + `docs/HANDOFF.md`).
-- Mantener despliegue *single-replica* en Railway por ahora.
 
-## Próximo Paso Exacto al Retomar (en Windows o macOS)
+## Próximo Paso Exacto al Retomar (en macOS)
 
-1. Definir arquitectura del módulo de **cuentas, registro y login** (JWT vs cookies `HttpOnly`, roles `USER`/`ADMIN`, favoritos o personalización por usuario).
-2. Integrar `develop` → `main` y crear tags `v0.2.0` cuando se decida desplegar esta versión a Railway y Vercel.
+1. Sincronizar local en macOS y verificar entorno:
+   ```bash
+   git checkout develop && git pull origin develop
+   docker compose up -d
+   ./gradlew test
+   ```
+2. Diseñar y planificar (`/plan`) el módulo de **cuentas, registro e inicio de sesión** sobre una nueva rama `feat/auth-accounts` desde `develop` (Flyway `V3__*.sql`, estrategia JWT vs cookies `HttpOnly`, roles `USER`/`ADMIN` y adaptación de `SecurityConfig`).
