@@ -3,7 +3,14 @@ package com.rigozdev.pichanguinha_fc.client;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalCompetition;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalMatch;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalStanding;
+import com.rigozdev.pichanguinha_fc.dto.CompetitionLeadersResponse.PlayerLeader;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.GameInfo;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.StatCategory;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.TeamLineup;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.TeamRecentForm;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.TimelineEvent;
 import java.util.List;
+import java.util.Optional;
 
 public interface FootballDataProvider {
 
@@ -16,4 +23,25 @@ public interface FootballDataProvider {
 	List<ExternalMatch> fetchLiveMatches(List<String> competitionCodes);
 
 	List<ExternalStanding> fetchStandings(String competitionCode);
+
+	default Optional<ExternalMatchInsights> fetchMatchInsights(String competitionCode, String externalMatchId) {
+		return Optional.empty();
+	}
+
+	default Optional<ExternalCompetitionLeaders> fetchCompetitionLeaders(String competitionCode) {
+		return Optional.empty();
+	}
+
+	record ExternalMatchInsights(
+			GameInfo venueInfo,
+			List<StatCategory> statCategories,
+			List<TimelineEvent> events,
+			List<TeamLineup> lineups,
+			List<TeamRecentForm> recentForm
+	) {}
+
+	record ExternalCompetitionLeaders(
+			List<PlayerLeader> topScorers,
+			List<PlayerLeader> topAssists
+	) {}
 }

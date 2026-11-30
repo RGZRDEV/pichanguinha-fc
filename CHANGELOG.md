@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
 
+## [0.4.0] - 2026-11-30
+
+### Added
+- Nuevo endpoint `GET /api/v1/matches/{id}/details` (`MatchDetailResponse`) con Match Center completo: 4 categorías / hasta 28 estadísticas avanzadas (`ATTACK`, `PASSING`, `DEFENSE`, `DISCIPLINE`), cronología de eventos (`GOAL`, `PENALTY_GOAL`, `OWN_GOAL`, `YELLOW_CARD`, `SECOND_YELLOW`, `RED_CARD`, `SUBSTITUTION`, `VAR`, `HALFTIME`, `FULLTIME`), alineaciones con formación táctica (`starters` / `substitutes`), ficha del encuentro (`venue`, `attendance`, `referee`) y previa de últimos 5 partidos con marcador en perspectiva propia y competición.
+- Nuevo endpoint `GET /api/v1/competitions/{code}/leaders` (`CompetitionLeadersResponse`) con Top 15 goleadores y Top 15 asistidores por competición.
+- `MatchInsightsService` con caché TTL acotada (`20s` en vivo, `5m` próximos, `6h` finalizados, `15m` líderes) y degradación elegante a estadísticas persistidas en BD.
+- Documentación OpenAPI/Swagger actualizada para los nuevos endpoints y cobertura de tests en `EspnFootballClientTest` y `SecurityAndApiIntegrationTest`.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added

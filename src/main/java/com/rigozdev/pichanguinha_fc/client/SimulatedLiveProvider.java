@@ -6,6 +6,15 @@ import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalMatchS
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalSeason;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalStanding;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalTeam;
+import com.rigozdev.pichanguinha_fc.dto.CompetitionLeadersResponse.PlayerLeader;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.GameInfo;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.LineupPlayer;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.RecentMatchSummary;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.StatCategory;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.StatMetric;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.TeamLineup;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.TeamRecentForm;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.TimelineEvent;
 import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
 import com.rigozdev.pichanguinha_fc.exception.ResourceNotFoundException;
 import java.time.Instant;
@@ -16,6 +25,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
@@ -95,6 +105,91 @@ public class SimulatedLiveProvider implements FootballDataProvider {
 						.thenComparing(Comparator.comparingInt(MutableStanding::goalsFor).reversed()))
 				.map(mapper::map)
 				.toList();
+	}
+
+	@Override
+	public Optional<ExternalMatchInsights> fetchMatchInsights(String competitionCode, String externalMatchId) {
+		List<MutableMatch> list = matchesByComp.get(competitionCode.toUpperCase());
+		if (list == null) {
+			return Optional.empty();
+		}
+		MutableMatch match = list.stream()
+				.filter(m -> m.externalId.equals(externalMatchId))
+				.findFirst()
+				.orElse(null);
+		if (match == null) {
+			return Optional.empty();
+		}
+
+		GameInfo info = new GameInfo("Estadio Simulado Arena", 52400, "M. Oliver");
+		List<StatCategory> stats = List.of(
+				new StatCategory("ATTACK", "Ataque", List.of(
+						new StatMetric("possessionPct", "Posesión", match.homePossession + "%", (100 - match.homePossession) + "%", match.homePossession),
+						new StatMetric("totalShots", "Remates totales", String.valueOf(match.homeShots), String.valueOf(match.awayShots), 55.0),
+						new StatMetric("shotsOnTarget", "Remates al arco", String.valueOf(match.homeShotsOnTarget), String.valueOf(match.awayShotsOnTarget), 58.0),
+						new StatMetric("wonCorners", "Tiros de esquina", String.valueOf(match.homeCorners), String.valueOf(match.awayCorners), 54.0)
+				)),
+				new StatCategory("DISCIPLINE", "Disciplina", List.of(
+						new StatMetric("foulsCommitted", "Faltas cometidas", String.valueOf(match.homeFouls), String.valueOf(match.awayFouls), 48.0),
+						new StatMetric("yellowCards", "Tarjetas amarillas", String.valueOf(match.homeYellow), String.valueOf(match.awayYellow), 45.0),
+						new StatMetric("redCards", "Tarjetas rojas", String.valueOf(match.homeRed), String.valueOf(match.awayRed), 50.0)
+				))
+		);
+		List<TimelineEvent> events = List.of(
+				new TimelineEvent("GOAL", "23'", 1, "home", "B. Saka", "M. Ødegaard", "Goal"),
+				new TimelineEvent("YELLOW_CARD", "41'", 1, "away", "V. van Dijk", null, "Yellow Card"),
+				new TimelineEvent("HALFTIME", "45'", 1, "neutral", null, null, "Halftime"),
+				new TimelineEvent("SUBSTITUTION", "64'", 2, "home", "L. Trossard", "G. Martinelli", "Substitution")
+		);
+		List<TeamLineup> lineups = List.of(
+				new TeamLineup("home", match.homeTeam.shortName(), "4-3-3",
+						List.of(
+								new LineupPlayer("D. Raya", "1", "G", 1, false, false),
+								new LineupPlayer("W. Saliba", "2", "D", 4, false, false),
+								new LineupPlayer("M. Ødegaard", "8", "M", 8, false, false),
+								new LineupPlayer("B. Saka", "7", "F", 10, false, false)
+						),
+						List.of(new LineupPlayer("L. Trossard", "19", "F", null, true, false))),
+				new TeamLineup("away", match.awayTeam.shortName(), "4-2-3-1",
+						List.of(
+								new LineupPlayer("Alisson", "1", "G", 1, false, false),
+								new LineupPlayer("V. van Dijk", "4", "D", 5, false, false),
+								new LineupPlayer("A. Mac Allister", "10", "M", 8, false, false),
+								new LineupPlayer("M. Salah", "11", "F", 11, false, false)
+						),
+						List.of(new LineupPlayer("C. Gakpo", "18", "F", null, false, false)))
+		);
+		List<TeamRecentForm> recentForm = List.of(
+				new TeamRecentForm("home", match.homeTeam.shortName(), List.of(
+						new RecentMatchSummary("CHE", "2-1", "W", true, "Premier League"),
+						new RecentMatchSummary("TOT", "1-1", "D", false, "Premier League")
+				)),
+				new TeamRecentForm("away", match.awayTeam.shortName(), List.of(
+						new RecentMatchSummary("MCI", "3-1", "W", true, "Premier League"),
+						new RecentMatchSummary("NEW", "2-0", "W", false, "Premier League")
+				))
+		);
+		return Optional.of(new ExternalMatchInsights(info, stats, events, lineups, recentForm));
+	}
+
+	@Override
+	public Optional<ExternalCompetitionLeaders> fetchCompetitionLeaders(String competitionCode) {
+		List<MutableStanding> standings = standingsByComp.get(competitionCode.toUpperCase());
+		if (standings == null || standings.isEmpty()) {
+			return Optional.empty();
+		}
+		ExternalTeam t1 = standings.get(0).team;
+		ExternalTeam t2 = standings.size() > 1 ? standings.get(1).team : t1;
+		return Optional.of(new ExternalCompetitionLeaders(
+				List.of(
+						new PlayerLeader(1, "Erling Haaland", t1.shortName(), t1.crestUrl(), 12, 11, 2, 11),
+						new PlayerLeader(2, "Mohamed Salah", t2.shortName(), t2.crestUrl(), 12, 9, 5, 9)
+				),
+				List.of(
+						new PlayerLeader(1, "Bukayo Saka", t1.shortName(), t1.crestUrl(), 12, 6, 8, 8),
+						new PlayerLeader(2, "Cole Palmer", t2.shortName(), t2.crestUrl(), 12, 7, 6, 6)
+				)
+		));
 	}
 
 	/**

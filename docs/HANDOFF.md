@@ -5,11 +5,15 @@
 ## Estado Actual
 
 - **Última actualización:** 2026-11-30 (desde Windows)
-- **Rama activa:** `develop` (alineada con `main` en `v0.3.0`, rama `feat/standings-groups-zones` publicada en GitHub)
-- **Último hito:** Release **`v0.3.0`** — Migración Flyway `V2` para conferencias/grupos y zonas de clasificación/descenso (`StandingZoneResolver`), corrección de ordenamiento real por `rank` en `MLS`/`ARG` y cálculo de rachas puras por liga desde partidos finalizados de la temporada activa.
+- **Rama activa:** `develop` (alineada con `main` en `v0.4.0`, rama `feat/match-center-and-stats` publicada en GitHub)
+- **Último hito:** Release **`v0.4.0`** — Match Center completo (`GET /api/v1/matches/{id}/details` con 28 estadísticas agrupadas, cronología de eventos, alineaciones/formaciones, estadio/árbitro y previa de últimos 5) + Líderes de liga (`GET /api/v1/competitions/{code}/leaders` con Top 15 goleadores y asistidores) con caché TTL en `MatchInsightsService`.
 
 ## Completado Recientemente
 
+- **Match Center y Estadísticas de Liga (`v0.4.0`):**
+  - Nuevos DTOs `MatchDetailResponse` y `CompetitionLeadersResponse`, más `MatchInsightsService` con caché TTL acotada (`20s`/`5m`/`6h`/`15m`) y fallback a estadísticas persistidas.
+  - `EspnFootballClient` y `SimulatedLiveProvider`: parsing de `summary?event={id}` (`boxscore`, `keyEvents`, `rosters`, `gameInfo`, `lastFiveGames` con marcador desde perspectiva del equipo y competición) y `/{slug}/statistics` (`goalsLeaders`/`assistsLeaders`).
+  - Endpoints `GET /api/v1/matches/{id}/details` y `GET /api/v1/competitions/{code}/leaders` documentados en Swagger y cubiertos en `EspnFootballClientTest` y `SecurityAndApiIntegrationTest`.
 - **Tablas multi-grupo, zonas de clasificación y rachas puras por liga (`v0.3.0`):**
   - Migración `V2__standings_groups_and_zones.sql` (`group_name`, `group_order`, `zone_code`, `zone_label`).
   - `StandingZone` + `StandingZoneResolver` (prioridad a `entry.note` oficial de ESPN + reglas de respaldo para `CHI`, `ARG`, `MLS`, `CLI`, `CL`, `PL`, `PD`, `SA`, `BL1`).

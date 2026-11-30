@@ -513,4 +513,175 @@ class EspnFootballClientTest {
 		siteServer.verify();
 		standingsServer.verify();
 	}
+
+	@Test
+	void parsesMatchSummaryInsightsAndCompetitionLeaders() {
+		RestClient.Builder siteBuilder = RestClient.builder()
+				.baseUrl("https://site.api.espn.com/apis/site/v2/sports/soccer");
+		RestClient.Builder standingsBuilder = RestClient.builder()
+				.baseUrl("https://site.api.espn.com/apis/v2/sports/soccer");
+
+		MockRestServiceServer siteServer = MockRestServiceServer.bindTo(siteBuilder).build();
+		EspnFootballClient client = new EspnFootballClient(siteBuilder.build(), standingsBuilder.build(), false);
+
+		siteServer.expect(requestTo("https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401878753"))
+				.andRespond(withSuccess("""
+						{
+						  "gameInfo": {
+						    "venue": { "fullName": "Emirates Stadium" },
+						    "attendance": 60243,
+						    "officials": [{ "displayName": "Michael Oliver" }]
+						  },
+						  "boxscore": {
+						    "teams": [
+						      {
+						        "homeAway": "home",
+						        "team": { "id": "359", "displayName": "Arsenal" },
+						        "statistics": [
+						          { "name": "possessionPct", "displayValue": "55.8" },
+						          { "name": "totalShots", "displayValue": "13" },
+						          { "name": "shotsOnTarget", "displayValue": "5" },
+						          { "name": "accuratePasses", "displayValue": "392" },
+						          { "name": "totalPasses", "displayValue": "462" },
+						          { "name": "saves", "displayValue": "4" },
+						          { "name": "foulsCommitted", "displayValue": "18" },
+						          { "name": "yellowCards", "displayValue": "4" },
+						          { "name": "redCards", "displayValue": "0" }
+						        ]
+						      },
+						      {
+						        "homeAway": "away",
+						        "team": { "id": "382", "displayName": "Manchester City" },
+						        "statistics": [
+						          { "name": "possessionPct", "displayValue": "44.2" },
+						          { "name": "totalShots", "displayValue": "9" },
+						          { "name": "shotsOnTarget", "displayValue": "4" },
+						          { "name": "accuratePasses", "displayValue": "310" },
+						          { "name": "totalPasses", "displayValue": "380" },
+						          { "name": "saves", "displayValue": "3" },
+						          { "name": "foulsCommitted", "displayValue": "12" },
+						          { "name": "yellowCards", "displayValue": "2" },
+						          { "name": "redCards", "displayValue": "0" }
+						        ]
+						      }
+						    ]
+						  },
+						  "keyEvents": [
+						    {
+						      "type": { "text": "Goal" },
+						      "clock": { "displayValue": "34'" },
+						      "period": { "number": 1 },
+						      "team": { "id": "382" },
+						      "scoringPlay": true,
+						      "participants": [
+						        { "athlete": { "displayName": "Erling Haaland" } },
+						        { "athlete": { "displayName": "Josko Gvardiol" } }
+						      ]
+						    },
+						    {
+						      "type": { "text": "Yellow Card" },
+						      "clock": { "displayValue": "41'" },
+						      "period": { "number": 1 },
+						      "team": { "id": "359" },
+						      "yellowCard": true,
+						      "participants": [{ "athlete": { "displayName": "Mikel Merino" } }]
+						    }
+						  ],
+						  "rosters": [
+						    {
+						      "homeAway": "home",
+						      "formation": "4-2-3-1",
+						      "team": { "id": "359", "shortDisplayName": "Arsenal" },
+						      "roster": [
+						        { "athlete": { "displayName": "David Raya" }, "jersey": "1", "starter": true, "position": { "abbreviation": "G" }, "formationPlace": 1, "subbedIn": false, "subbedOut": false },
+						        { "athlete": { "displayName": "Eberechi Eze" }, "jersey": "10", "starter": false, "position": { "abbreviation": "M" }, "subbedIn": true, "subbedOut": false }
+						      ]
+						    }
+						  ],
+						  "lastFiveGames": [
+						    {
+						      "team": { "id": "359", "shortDisplayName": "Arsenal" },
+						      "events": [
+						        { "score": "1-0", "homeTeamScore": "0", "awayTeamScore": "1", "gameResult": "L", "atVs": "vs", "leagueAbbreviation": "Premier League", "opponent": { "shortDisplayName": "Liverpool", "abbreviation": "LIV" } }
+						      ]
+						    }
+						  ]
+						}
+						""", MediaType.APPLICATION_JSON));
+
+		siteServer.expect(requestTo("https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/statistics"))
+				.andRespond(withSuccess("""
+						{
+						  "stats": [
+						    {
+						      "name": "goalsLeaders",
+						      "displayName": "Goals",
+						      "leaders": [
+						        {
+						          "value": 9.0,
+						          "athlete": {
+						            "displayName": "Erling Haaland",
+						            "team": { "shortDisplayName": "Man City", "logos": [{ "href": "https://a.espncdn.com/i/teamlogos/soccer/500/382.png" }] },
+						            "statistics": [
+						              { "name": "appearances", "value": 11.0 },
+						              { "name": "totalGoals", "value": 9.0 },
+						              { "name": "goalAssists", "value": 1.0 }
+						            ]
+						          }
+						        }
+						      ]
+						    },
+						    {
+						      "name": "assistsLeaders",
+						      "displayName": "Assists",
+						      "leaders": [
+						        {
+						          "value": 5.0,
+						          "athlete": {
+						            "displayName": "Declan Rice",
+						            "team": { "shortDisplayName": "Arsenal", "logos": [{ "href": "https://a.espncdn.com/i/teamlogos/soccer/500/359.png" }] },
+						            "statistics": [
+						              { "name": "appearances", "value": 11.0 },
+						              { "name": "totalGoals", "value": 2.0 },
+						              { "name": "goalAssists", "value": 5.0 }
+						            ]
+						          }
+						        }
+						      ]
+						    }
+						  ]
+						}
+						""", MediaType.APPLICATION_JSON));
+
+		var insightsOpt = client.fetchMatchInsights("PL", "401878753");
+		assertThat(insightsOpt).isPresent();
+		var insights = insightsOpt.get();
+		assertThat(insights.venueInfo().venueName()).isEqualTo("Emirates Stadium");
+		assertThat(insights.venueInfo().attendance()).isEqualTo(60243);
+		assertThat(insights.venueInfo().referee()).isEqualTo("Michael Oliver");
+		assertThat(insights.statCategories()).hasSize(4);
+		assertThat(insights.events()).hasSize(2);
+		assertThat(insights.events().getFirst().type()).isEqualTo("GOAL");
+		assertThat(insights.events().getFirst().side()).isEqualTo("away");
+		assertThat(insights.events().getFirst().primaryPlayer()).isEqualTo("Erling Haaland");
+		assertThat(insights.events().getFirst().secondaryPlayer()).isEqualTo("Josko Gvardiol");
+		assertThat(insights.lineups()).hasSize(1);
+		assertThat(insights.lineups().getFirst().formation()).isEqualTo("4-2-3-1");
+		assertThat(insights.lineups().getFirst().starters()).hasSize(1);
+		assertThat(insights.lineups().getFirst().substitutes()).hasSize(1);
+		assertThat(insights.recentForm()).hasSize(1);
+		assertThat(insights.recentForm().getFirst().matches().getFirst().score()).isEqualTo("0-1");
+		assertThat(insights.recentForm().getFirst().matches().getFirst().competition()).isEqualTo("Premier League");
+
+		var leadersOpt = client.fetchCompetitionLeaders("PL");
+		assertThat(leadersOpt).isPresent();
+		assertThat(leadersOpt.get().topScorers()).hasSize(1);
+		assertThat(leadersOpt.get().topScorers().getFirst().playerName()).isEqualTo("Erling Haaland");
+		assertThat(leadersOpt.get().topScorers().getFirst().value()).isEqualTo(9);
+		assertThat(leadersOpt.get().topAssists()).hasSize(1);
+		assertThat(leadersOpt.get().topAssists().getFirst().playerName()).isEqualTo("Declan Rice");
+		assertThat(leadersOpt.get().topAssists().getFirst().value()).isEqualTo(5);
+
+		siteServer.verify();
+	}
 }
