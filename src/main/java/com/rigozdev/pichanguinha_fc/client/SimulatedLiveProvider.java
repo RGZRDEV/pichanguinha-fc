@@ -83,15 +83,17 @@ public class SimulatedLiveProvider implements FootballDataProvider {
 
 	@Override
 	public List<ExternalStanding> fetchStandings(String competitionCode) {
-		List<MutableStanding> list = standingsByComp.get(competitionCode.toUpperCase());
+		String code = competitionCode.toUpperCase();
+		List<MutableStanding> list = standingsByComp.get(code);
 		if (list == null) {
 			return List.of();
 		}
+		StandingRankMapper mapper = new StandingRankMapper(code, list.size());
 		return list.stream()
 				.sorted(Comparator.comparingInt(MutableStanding::points).reversed()
 						.thenComparing(Comparator.comparingInt(MutableStanding::goalDifference).reversed())
 						.thenComparing(Comparator.comparingInt(MutableStanding::goalsFor).reversed()))
-				.map(new StandingRankMapper()::map)
+				.map(mapper::map)
 				.toList();
 	}
 
@@ -274,12 +276,36 @@ public class SimulatedLiveProvider implements FootballDataProvider {
 	}
 
 	private static final class StandingRankMapper {
+		private final String competitionCode;
+		private final int groupSize;
 		private int rank = 1;
 
+		StandingRankMapper(String competitionCode, int groupSize) {
+			this.competitionCode = competitionCode;
+			this.groupSize = groupSize;
+		}
+
 		ExternalStanding map(MutableStanding s) {
+			int position = rank++;
+			StandingZoneResolver.ResolvedZone zone = StandingZoneResolver.resolve(
+					competitionCode, position, groupSize, null
+			);
 			return new ExternalStanding(
-					rank++, s.team, s.playedGames, s.won, s.draw, s.lost,
-					s.points, s.goalsFor, s.goalsAgainst, s.goalDifference, s.form
+					position,
+					null,
+					0,
+					s.team,
+					s.playedGames,
+					s.won,
+					s.draw,
+					s.lost,
+					s.points,
+					s.goalsFor,
+					s.goalsAgainst,
+					s.goalDifference,
+					StandingZoneResolver.normalizeForm(s.form),
+					zone.zoneCode(),
+					zone.zoneLabel()
 			);
 		}
 	}

@@ -1,6 +1,7 @@
 package com.rigozdev.pichanguinha_fc.client;
 
 import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
+import com.rigozdev.pichanguinha_fc.entity.StandingZone;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -63,6 +64,8 @@ public final class ExternalFootballModels {
 
 	public record ExternalStanding(
 			int position,
+			String groupName,
+			int groupOrder,
 			ExternalTeam team,
 			int playedGames,
 			int won,
@@ -72,6 +75,8 @@ public final class ExternalFootballModels {
 			int goalsFor,
 			int goalsAgainst,
 			int goalDifference,
-			String form
+			String form,
+			StandingZone zoneCode,
+			String zoneLabel
 	) {}
 }

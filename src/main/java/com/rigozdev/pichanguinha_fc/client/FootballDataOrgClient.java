@@ -117,25 +117,35 @@ public class FootballDataOrgClient implements FootballDataProvider {
 		if (envelope == null || envelope.standings() == null) {
 			return List.of();
 		}
-		return envelope.standings().stream()
+		List<FdStandingRow> rows = envelope.standings().stream()
 				.filter(s -> "TOTAL".equalsIgnoreCase(s.type()))
 				.findFirst()
 				.map(FdStandingGroup::table)
-				.orElse(List.of())
-				.stream()
-				.map(row -> new ExternalStanding(
-						row.position(),
-						mapTeam(row.team()),
-						row.playedGames(),
-						row.won(),
-						row.draw(),
-						row.lost(),
-						row.points(),
-						row.goalsFor(),
-						row.goalsAgainst(),
-						row.goalDifference(),
-						row.form()
-				))
+				.orElse(List.of());
+		int groupSize = rows.size();
+		return rows.stream()
+				.map(row -> {
+					StandingZoneResolver.ResolvedZone zone = StandingZoneResolver.resolve(
+							competitionCode, row.position(), groupSize, null
+					);
+					return new ExternalStanding(
+							row.position(),
+							null,
+							0,
+							mapTeam(row.team()),
+							row.playedGames(),
+							row.won(),
+							row.draw(),
+							row.lost(),
+							row.points(),
+							row.goalsFor(),
+							row.goalsAgainst(),
+							row.goalDifference(),
+							StandingZoneResolver.normalizeForm(row.form()),
+							zone.zoneCode(),
+							zone.zoneLabel()
+					);
+				})
 				.toList();
 	}
 

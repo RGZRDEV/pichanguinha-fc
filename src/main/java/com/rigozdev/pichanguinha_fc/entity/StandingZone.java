@@ -1,0 +1,9 @@
+package com.rigozdev.pichanguinha_fc.entity;
+
+public enum StandingZone {
+	PRIMARY_QUALIFICATION,
+	SECONDARY_QUALIFICATION,
+	TERTIARY_QUALIFICATION,
+	RELEGATION_PLAYOFF,
+	RELEGATION
+}

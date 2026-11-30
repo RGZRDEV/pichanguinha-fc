@@ -94,7 +94,7 @@ public class QueryService {
 				.findFirstByCompetitionIdAndCurrentTrueOrderByStartDateDesc(comp.getId())
 				.orElseThrow(() -> new ResourceNotFoundException("No active season found for competition: " + code));
 
-		return standingRepository.findBySeasonIdOrderByPositionAsc(season.getId()).stream()
+		return standingRepository.findBySeasonIdOrderByGroupOrderAscPositionAsc(season.getId()).stream()
 				.map(dtoMapper::toStanding)
 				.toList();
 	}

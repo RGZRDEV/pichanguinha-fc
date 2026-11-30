@@ -2,6 +2,22 @@
 
 Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
 
+## [0.3.0] - 2026-11-30
+
+### Added
+- Migración Flyway `V2__standings_groups_and_zones.sql` agregando `group_name`, `group_order`, `zone_code`, `zone_label` e índice `(season_id, group_order, position)` en `standings`.
+- `StandingZone` y `StandingZoneResolver` para resolver zonas de clasificación y descenso desde metadatos oficiales `entry.note` de ESPN con reglas de respaldo por liga (`CHI`, `ARG`, `MLS`, `CLI`, `CL`, `PL`, `PD`, `SA`, `BL1`).
+- Exposición retrocompatible de `groupName`, `groupOrder`, `zoneCode` y `zoneLabel` en `StandingResponse` (`/api/v1/competitions/{code}/standings` y SSE `standings-update`).
+- Tests unitarios y de integración en `StandingZoneResolverTest`, `EspnFootballClientTest` y `SecurityAndApiIntegrationTest`.
+
+### Changed
+- `EspnFootballClient` calcula los últimos 5 partidos (`form`, orden cronológico antiguo → más reciente) exclusivamente desde partidos finalizados (`state = "post"`) de la temporada activa de cada liga (con caché TTL de 10 min), evitando la contaminación de `competitor.form` que mezcla copas y torneos internacionales.
+- `StandingRepository`, `QueryService` y `SyncService` ordenan tablas por `(groupOrder ASC, position ASC)` y limpian automáticamente valores heredados inválidos en `standings.form`.
+
+### Fixed
+- Corregido el bug de ordenamiento alfabético en ligas multi-conferencia/zona (`MLS`, `ARG`) donde `EspnFootballClient` asignaba posiciones secuenciales artificiales en vez de usar `stats.rank` real por grupo.
+- Localización limpia de nombres de grupo/conferencia (`Conferencia Este/Oeste`, `Zona A/B`, `Grupo A..H`).
+
 ## [0.2.0] - 2026-11-30
 
 ### Added
