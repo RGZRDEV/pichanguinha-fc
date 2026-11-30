@@ -22,7 +22,17 @@ public interface MatchRepository extends JpaRepository<Match, Long> {
 	List<Match> findByCompetitionCodeIgnoreCaseAndMatchdayOrderByUtcDateAsc(String competitionCode, Integer matchday);
 
 	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	List<Match> findByCompetitionCodeIgnoreCaseAndStatusAndMatchdayOrderByUtcDateAsc(
+			String competitionCode,
+			MatchStatus status,
+			Integer matchday
+	);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
 	List<Match> findByStatusInOrderByUtcDateAsc(Collection<MatchStatus> statuses);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	List<Match> findByProviderAndStatusInOrderByUtcDateAsc(String provider, Collection<MatchStatus> statuses);
 
 	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
 	Optional<Match> findWithDetailsById(Long id);

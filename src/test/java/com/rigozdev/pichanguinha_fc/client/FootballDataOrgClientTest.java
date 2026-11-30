@@ -75,4 +75,39 @@ class FootballDataOrgClientTest {
 
 		server.verify();
 	}
+
+	@Test
+	void fetchesSingleMatchByExternalIdForLiveReconciliation() {
+		RestClient.Builder builder = RestClient.builder().baseUrl("https://api.football-data.org/v4");
+		MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+		FootballDataOrgClient client = new FootballDataOrgClient(builder.build(), "demo-token-123");
+
+		server.expect(requestTo("https://api.football-data.org/v4/matches/5001"))
+				.andExpect(header("X-Auth-Token", "demo-token-123"))
+				.andRespond(withSuccess("""
+						{
+						  "id": 5001,
+						  "competition": { "id": 2021, "code": "PL", "name": "Premier League" },
+						  "season": { "id": 2287, "startDate": "2026-08-15", "endDate": "2027-05-23", "currentMatchday": 14 },
+						  "utcDate": "2026-11-28T15:00:00Z",
+						  "status": "FINISHED",
+						  "minute": 90,
+						  "matchday": 14,
+						  "homeTeam": { "id": 57, "name": "Arsenal FC", "shortName": "Arsenal", "tla": "ARS", "crest": "https://crests.football-data.org/57.png" },
+						  "awayTeam": { "id": 64, "name": "Liverpool FC", "shortName": "Liverpool", "tla": "LIV", "crest": "https://crests.football-data.org/64.png" },
+						  "score": {
+						    "fullTime": { "home": 3, "away": 1 },
+						    "halfTime": { "home": 1, "away": 1 }
+						  }
+						}
+						""", MediaType.APPLICATION_JSON));
+
+		var refreshed = client.fetchMatch("5001");
+		assertThat(refreshed).isPresent();
+		assertThat(refreshed.get().status()).isEqualTo(MatchStatus.FINISHED);
+		assertThat(refreshed.get().homeScore()).isEqualTo(3);
+		assertThat(refreshed.get().awayScore()).isEqualTo(1);
+
+		server.verify();
+	}
 }
