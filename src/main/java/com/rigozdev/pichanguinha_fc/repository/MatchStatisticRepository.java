@@ -1,6 +1,7 @@
 package com.rigozdev.pichanguinha_fc.repository;
 
 import com.rigozdev.pichanguinha_fc.entity.MatchStatistic;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -11,4 +12,7 @@ public interface MatchStatisticRepository extends JpaRepository<MatchStatistic, 
 
 	@EntityGraph(attributePaths = {"team"})
 	List<MatchStatistic> findByMatchId(Long matchId);
+
+	@EntityGraph(attributePaths = {"team", "match"})
+	List<MatchStatistic> findByMatchIdIn(Collection<Long> matchIds);
 }
