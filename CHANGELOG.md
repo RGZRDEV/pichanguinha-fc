@@ -1,0 +1,28 @@
+# Changelog — `pichanguinha-fc`
+
+Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
+
+## [0.2.0] - 2026-11-30
+
+### Added
+- Soporte en `EspnFootballClient` para **Primera División de Chile (`CHI` / `chi.1`)**, **Liga Profesional Argentina (`ARG` / `arg.1`)** y **MLS (`MLS` / `usa.1`)**.
+- Documentación interactiva **OpenAPI 3 / Swagger UI** (`springdoc-openapi-starter-webmvc-ui:3.2.1`) en `/swagger-ui.html` y `/v3/api-docs`, con esquema de seguridad `X-API-Key` y toggle `APP_SWAGGER_ENABLED`.
+- Campo `"version"` en `GET /api/v1/health` alimentado automáticamente desde `build.gradle` vía `springBoot { buildInfo() }`.
+- Cobertura de tests para `RateLimitFilter`, nuevas ligas ESPN, truncamiento de `tla`, Swagger/OpenAPI y manejo integral de errores HTTP.
+
+### Changed
+- `APP_TRACKED_COMPETITIONS` por defecto ampliado a `PL,CLI,CHI,ARG,MLS,PD,CL,SA`.
+- Timeouts HTTP de conexión (`5s`) y lectura (`10s`) configurados en `EspnFootballClient` y `FootballDataOrgClient`.
+- Pool de scheduler aumentado a `spring.task.scheduling.pool.size=4` para aislar polling y heartbeat SSE.
+- `GlobalExceptionHandler` ampliado con RFC 7807 `ProblemDetail` para `400` (validación/JSON/parámetros), `404` (`NoResourceFoundException`), `405`, `409` (`DataIntegrityViolationException`), `415`, `502`, `500` y manejo silencioso de desconexiones SSE (`AsyncRequestNotUsableException`).
+
+### Fixed
+- `SyncService.bootstrapOnStartup()` ahora detecta y sincroniza automáticamente cualquier competición nueva que falte en PostgreSQL (no solo cuando la BD está vacía) e invoca `syncCompetition` a través del proxy Spring.
+- `AdaptivePollingScheduler` aísla errores por competición para que el fallo de una liga no bloquee las demás.
+- `RateLimitFilter` ahora purga ventanas vencidas (evitando crecimiento ilimitado en memoria) y utiliza `request.getRemoteAddr()` junto a `server.forward-headers-strategy=framework` (igual en `LiveStreamController`) para evitar spoofing de `X-Forwarded-For`.
+- Truncamiento defensivo en `EspnFootballClient` para `tla`, `shortName`, `name`, `areaName`, `emblemUrl` y `form` conforme a los límites de esquema PostgreSQL.
+
+## [0.1.0] - 2026-11-28
+
+### Added
+- Backend inicial Spring Boot 4.2 + Java 25 + PostgreSQL 16 + Flyway (`V1__init_schema.sql`), proveedor ESPN Soccer / `football-data.org` / simulador en vivo, SSE en tiempo real y configuración de despliegue en Railway.

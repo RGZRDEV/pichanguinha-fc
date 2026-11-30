@@ -8,7 +8,7 @@ API backend de marcadores de fútbol en tiempo real, estadísticas de partidos y
 
 - **Frontend asociado:** repositorio hermano `pichanguinha-fc-web` (React 19 + TypeScript + Vite en Vercel).
 - **Producción:** Railway (`Dockerfile` multi-stage + PostgreSQL 16).
-- **Competencias por defecto (`APP_TRACKED_COMPETITIONS`):** `PL,CLI,PD,CL,SA`.
+- **Competencias por defecto (`APP_TRACKED_COMPETITIONS`):** `PL,CLI,CHI,ARG,MLS,PD,CL,SA`.
 
 ## Stack y Arquitectura
 
@@ -36,7 +36,9 @@ API backend de marcadores de fútbol en tiempo real, estadísticas de partidos y
 
 ## Convenciones y Reglas Obligatorias
 
-1. **Ramas Git:** Trabajar en `develop` (o ramas `feat/*`, `fix/*`, `wip/*` desde `develop`). Integrar a `main` solo tras pasar pruebas.
+1. **Ramas Git y Versionado:**
+   - Trabajar en `develop` (o ramas `feat/*`, `fix/*`, `wip/*` desde `develop`). Integrar a `main` solo tras pasar pruebas.
+   - **Versionado SemVer independiente del frontend:** actualizar `version` en `build.gradle` (inyectada automáticamente en `GET /api/v1/health` y OpenAPI vía `springBoot { buildInfo() }`) y documentar cambios en `CHANGELOG.md`. Mantener estable el prefijo `/api/v1` para cambios retrocompatibles y etiquetar releases estables en `main` con tags anotados `vMAJOR.MINOR.PATCH`.
 2. **Estilo y persistencia:**
    - Usar Java `record` para DTOs y propiedades inmutables (no agregar Lombok sin acuerdo previo).
    - Mantener `spring.jpa.open-in-view=false` y `spring.jpa.hibernate.ddl-auto=validate`; todo cambio de esquema debe ir en una nueva migración Flyway `V<n>__*.sql` (nunca editar `V1__init_schema.sql` ya aplicada).
