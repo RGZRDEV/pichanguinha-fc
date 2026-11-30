@@ -15,6 +15,7 @@ import com.rigozdev.pichanguinha_fc.dto.SyncSummaryResponse;
 import com.rigozdev.pichanguinha_fc.entity.Competition;
 import com.rigozdev.pichanguinha_fc.entity.Match;
 import com.rigozdev.pichanguinha_fc.entity.MatchStatistic;
+import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
 import com.rigozdev.pichanguinha_fc.entity.Season;
 import com.rigozdev.pichanguinha_fc.entity.Standing;
 import com.rigozdev.pichanguinha_fc.entity.SyncLog;
@@ -24,30 +25,35 @@ import com.rigozdev.pichanguinha_fc.repository.MatchRepository;
 import com.rigozdev.pichanguinha_fc.repository.MatchStatisticRepository;
 import com.rigozdev.pichanguinha_fc.repository.SeasonRepository;
 import com.rigozdev.pichanguinha_fc.repository.StandingRepository;
-import com.rigozdev.pichanguinha_fc.repository.SyncLogRepository;
 import com.rigozdev.pichanguinha_fc.repository.TeamRepository;
 import com.rigozdev.pichanguinha_fc.service.LiveEvents.MatchUpdatedEvent;
 import com.rigozdev.pichanguinha_fc.service.LiveEvents.StandingsUpdatedEvent;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class SyncService {
 
 	private static final Logger log = LoggerFactory.getLogger(SyncService.class);
+	private static final List<MatchStatus> LIVE_STATUSES = List.of(MatchStatus.IN_PLAY, MatchStatus.PAUSED);
+	private static final Duration STALE_LIVE_FALLBACK_AGE = Duration.ofHours(4);
 
 	private final ProviderRegistry providerRegistry;
 	private final AppProperties appProperties;
@@ -57,10 +63,10 @@ public class SyncService {
 	private final MatchRepository matchRepository;
 	private final MatchStatisticRepository matchStatisticRepository;
 	private final StandingRepository standingRepository;
-	private final SyncLogRepository syncLogRepository;
+	private final SyncLogService syncLogService;
 	private final DtoMapper dtoMapper;
 	private final ApplicationEventPublisher eventPublisher;
-	private final ObjectProvider<SyncService> selfProvider;
+	private final TransactionTemplate transactionTemplate;
 
 	public SyncService(
 			ProviderRegistry providerRegistry,
@@ -71,10 +77,10 @@ public class SyncService {
 			MatchRepository matchRepository,
 			MatchStatisticRepository matchStatisticRepository,
 			StandingRepository standingRepository,
-			SyncLogRepository syncLogRepository,
+			SyncLogService syncLogService,
 			DtoMapper dtoMapper,
 			ApplicationEventPublisher eventPublisher,
-			ObjectProvider<SyncService> selfProvider
+			PlatformTransactionManager transactionManager
 	) {
 		this.providerRegistry = providerRegistry;
 		this.appProperties = appProperties;
@@ -84,10 +90,10 @@ public class SyncService {
 		this.matchRepository = matchRepository;
 		this.matchStatisticRepository = matchStatisticRepository;
 		this.standingRepository = standingRepository;
-		this.syncLogRepository = syncLogRepository;
+		this.syncLogService = syncLogService;
 		this.dtoMapper = dtoMapper;
 		this.eventPublisher = eventPublisher;
-		this.selfProvider = selfProvider;
+		this.transactionTemplate = new TransactionTemplate(transactionManager);
 	}
 
 	@EventListener(ApplicationReadyEvent.class)
@@ -112,42 +118,45 @@ public class SyncService {
 		}
 		log.info("Bootstrapping missing competitions {} from provider '{}'",
 				missingCodes, providerRegistry.activeProvider().providerName());
-		SyncService proxy = selfProvider.getObject();
 		for (String code : missingCodes) {
 			try {
-				proxy.syncCompetition(code);
+				syncCompetition(code);
 			} catch (Exception ex) {
 				log.warn("Bootstrap sync failed for competition {}: {}", code, ex.getMessage());
 			}
 		}
 	}
 
-	@Transactional
 	public SyncSummaryResponse syncCompetition(String competitionCode) {
 		String normalizedCode = competitionCode.trim().toUpperCase();
 		FootballDataProvider provider = providerRegistry.activeProvider();
 		String providerName = provider.providerName();
 		Instant startedAt = Instant.now();
-		SyncLog syncLog = syncLogRepository.save(new SyncLog(providerName, normalizedCode, "FULL_COMPETITION", startedAt));
+		SyncLog syncLog = syncLogService.startLog(providerName, normalizedCode, "FULL_COMPETITION", startedAt);
 
 		try {
+			// Todas las llamadas HTTP externas ocurren fuera de transacciones DB para no retener conexiones HikariCP.
 			ExternalCompetition extComp = provider.fetchCompetition(normalizedCode);
-			Competition competition = upsertCompetition(providerName, extComp, startedAt);
-			Season season = upsertSeason(providerName, competition, extComp.currentSeason(), startedAt);
-
 			List<ExternalMatch> extMatches = provider.fetchMatches(normalizedCode);
-			int matchesChanged = 0;
-			for (ExternalMatch extMatch : extMatches) {
-				if (upsertMatchAndNotify(providerName, competition, season, extMatch, startedAt)) {
-					matchesChanged++;
-				}
-			}
-
 			List<ExternalStanding> extStandings = provider.fetchStandings(normalizedCode);
-			int standingsChanged = upsertStandingsAndNotify(providerName, competition, season, extStandings, startedAt);
 
-			syncLog.markSuccess(matchesChanged + standingsChanged, Instant.now());
-			syncLogRepository.save(syncLog);
+			PersistenceResult result = transactionTemplate.execute(status -> {
+				Competition competition = upsertCompetition(providerName, extComp, startedAt);
+				Season season = upsertSeason(providerName, competition, extComp.currentSeason(), startedAt);
+
+				int matchesChanged = 0;
+				for (ExternalMatch extMatch : extMatches) {
+					if (upsertMatchAndNotify(providerName, competition, season, extMatch, startedAt)) {
+						matchesChanged++;
+					}
+				}
+				int standingsChanged = upsertStandingsAndNotify(providerName, competition, season, extStandings, startedAt);
+				return new PersistenceResult(matchesChanged, standingsChanged);
+			});
+
+			int matchesChanged = result != null ? result.matchesChanged() : 0;
+			int standingsChanged = result != null ? result.standingsChanged() : 0;
+			syncLogService.markSuccess(syncLog.getId(), matchesChanged + standingsChanged, Instant.now());
 
 			return new SyncSummaryResponse(
 					providerName,
@@ -158,13 +167,11 @@ public class SyncService {
 					Instant.now()
 			);
 		} catch (RuntimeException ex) {
-			syncLog.markFailure(ex.getMessage(), Instant.now());
-			syncLogRepository.save(syncLog);
+			syncLogService.markFailure(syncLog.getId(), ex.getMessage(), Instant.now());
 			throw ex;
 		}
 	}
 
-	@Transactional
 	public SyncSummaryResponse syncLiveMatches() {
 		FootballDataProvider provider = providerRegistry.activeProvider();
 		String providerName = provider.providerName();
@@ -173,45 +180,203 @@ public class SyncService {
 			codes = List.of("PL");
 		}
 		Instant now = Instant.now();
+
+		// 1. Consultar partidos actualmente en vivo en DB antes de la llamada HTTP.
+		List<Match> dbLiveMatches = matchRepository.findByProviderAndStatusInOrderByUtcDateAsc(providerName, LIVE_STATUSES);
+
+		// 2. Llamadas HTTP externas fuera de cualquier transacción DB.
 		List<ExternalMatch> liveMatches = provider.fetchLiveMatches(codes);
+		Map<String, ExternalMatch> incomingByExternalId = new LinkedHashMap<>();
+		for (ExternalMatch m : liveMatches) {
+			incomingByExternalId.put(m.externalId(), m);
+		}
 
-		int matchesChanged = 0;
+		// 3. Reconciliar partidos que estaban en IN_PLAY/PAUSED en DB pero desaparecieron de fetchLiveMatches().
+		List<Long> expiredStaleLiveMatchIds = reconcileMissingLiveMatches(
+				provider, dbLiveMatches, incomingByExternalId, now
+		);
+
+		// 4. Prefetch externo de competencias que aún no existen en DB (fuera de transacción).
+		Set<String> existingCompCodes = competitionRepository.findAll().stream()
+				.map(c -> c.getCode().toUpperCase())
+				.collect(Collectors.toSet());
+		Map<String, ExternalCompetition> fetchedCompetitions = new LinkedHashMap<>();
+		for (ExternalMatch extMatch : incomingByExternalId.values()) {
+			String compCode = extMatch.competitionCode().trim().toUpperCase();
+			if (!existingCompCodes.contains(compCode) && !fetchedCompetitions.containsKey(compCode)) {
+				fetchedCompetitions.put(compCode, provider.fetchCompetition(compCode));
+			}
+		}
+
+		// 5. Transacción corta para persistir partidos y emitir eventos MatchUpdatedEvent tras el commit.
+		LiveMatchesWriteResult writeResult = transactionTemplate.execute(status -> {
+			Map<String, Competition> compCache = new HashMap<>();
+			for (ExternalCompetition fetched : fetchedCompetitions.values()) {
+				Competition saved = upsertCompetition(providerName, fetched, now);
+				compCache.put(saved.getCode().toUpperCase(), saved);
+			}
+
+			int matchesChanged = 0;
+			Set<String> touchedCompetitionCodes = new LinkedHashSet<>();
+
+			for (ExternalMatch extMatch : incomingByExternalId.values()) {
+				String compCode = extMatch.competitionCode().trim().toUpperCase();
+				Competition comp = compCache.computeIfAbsent(
+						compCode,
+						c -> competitionRepository.findByCodeIgnoreCase(c).orElse(null)
+				);
+				if (comp == null) {
+					continue;
+				}
+				Season season = upsertSeason(providerName, comp, extMatch.season(), now);
+				if (upsertMatchAndNotify(providerName, comp, season, extMatch, now)) {
+					matchesChanged++;
+					touchedCompetitionCodes.add(comp.getCode());
+				}
+			}
+
+			for (Long staleMatchId : expiredStaleLiveMatchIds) {
+				Match stale = matchRepository.findWithDetailsById(staleMatchId).orElse(null);
+				if (stale != null && LIVE_STATUSES.contains(stale.getStatus())) {
+					boolean changed = stale.applyUpdate(
+							stale.getMatchday(),
+							MatchStatus.FINISHED,
+							stale.getMinute(),
+							stale.getHomeScore(),
+							stale.getAwayScore(),
+							stale.getHalfTimeHomeScore(),
+							stale.getHalfTimeAwayScore(),
+							stale.getUtcDate(),
+							now
+					);
+					if (changed) {
+						matchRepository.save(stale);
+						List<MatchStatistic> stats = matchStatisticRepository.findByMatchId(stale.getId());
+						eventPublisher.publishEvent(new MatchUpdatedEvent(
+								stale.getCompetition().getCode(),
+								dtoMapper.toMatch(stale, stats)
+						));
+						matchesChanged++;
+						touchedCompetitionCodes.add(stale.getCompetition().getCode());
+					}
+				}
+			}
+
+			return new LiveMatchesWriteResult(matchesChanged, touchedCompetitionCodes);
+		});
+
+		int matchesChanged = writeResult != null ? writeResult.matchesChanged() : 0;
+		Set<String> touchedCompetitionCodes = writeResult != null ? writeResult.touchedCompetitionCodes() : Set.of();
+
+		// 6. Refrescar tablas de posiciones solo para competencias con cambios (HTTP fuera de transacción, upsert dentro).
 		int standingsChanged = 0;
-		Map<String, Competition> touchedCompetitions = new HashMap<>();
-
-		for (ExternalMatch extMatch : liveMatches) {
-			Competition comp = competitionRepository.findByCodeIgnoreCase(extMatch.competitionCode()).orElse(null);
-			if (comp == null) {
-				ExternalCompetition fetched = provider.fetchCompetition(extMatch.competitionCode());
-				comp = upsertCompetition(providerName, fetched, now);
+		for (String compCode : touchedCompetitionCodes) {
+			List<ExternalStanding> extStandings;
+			try {
+				extStandings = provider.fetchStandings(compCode);
+			} catch (RuntimeException ex) {
+				log.warn("Standings refresh failed for {} after live update: {}", compCode, ex.getMessage());
+				continue;
 			}
-			Season season = upsertSeason(providerName, comp, extMatch.season(), now);
-			if (upsertMatchAndNotify(providerName, comp, season, extMatch, now)) {
-				matchesChanged++;
-				touchedCompetitions.put(comp.getCode(), comp);
-			}
+			Integer updated = transactionTemplate.execute(status -> {
+				Competition comp = competitionRepository.findByCodeIgnoreCase(compCode).orElse(null);
+				if (comp == null) {
+					return 0;
+				}
+				Season currentSeason = seasonRepository
+						.findFirstByCompetitionIdAndCurrentTrueOrderByStartDateDesc(comp.getId())
+						.orElse(null);
+				if (currentSeason == null) {
+					return 0;
+				}
+				return upsertStandingsAndNotify(providerName, comp, currentSeason, extStandings, now);
+			});
+			standingsChanged += (updated != null ? updated : 0);
 		}
 
-		for (Competition comp : touchedCompetitions.values()) {
-			Season currentSeason = seasonRepository
-					.findFirstByCompetitionIdAndCurrentTrueOrderByStartDateDesc(comp.getId())
-					.orElse(null);
-			if (currentSeason != null) {
-				List<ExternalStanding> extStandings = provider.fetchStandings(comp.getCode());
-				standingsChanged += upsertStandingsAndNotify(providerName, comp, currentSeason, extStandings, now);
-			}
-		}
-
-		return new SyncSummaryResponse(providerName, "LIVE", liveMatches.size(), matchesChanged, standingsChanged, Instant.now());
+		return new SyncSummaryResponse(
+				providerName,
+				"LIVE",
+				incomingByExternalId.size(),
+				matchesChanged,
+				standingsChanged,
+				Instant.now()
+		);
 	}
 
-	@Transactional
 	public SyncSummaryResponse triggerSimulatorTick(boolean forceGoal) {
 		if (!providerRegistry.isSimulatedMode()) {
 			throw new IllegalArgumentException("Simulator tick is only available when app.provider.mode=simulated.");
 		}
 		providerRegistry.simulatedProvider().advanceSimulationTick(forceGoal);
 		return syncLiveMatches();
+	}
+
+	private List<Long> reconcileMissingLiveMatches(
+			FootballDataProvider provider,
+			List<Match> dbLiveMatches,
+			Map<String, ExternalMatch> incomingByExternalId,
+			Instant now
+	) {
+		if (dbLiveMatches.isEmpty()) {
+			return List.of();
+		}
+		List<Match> missingLiveMatches = dbLiveMatches.stream()
+				.filter(m -> !incomingByExternalId.containsKey(m.getExternalId()))
+				.toList();
+		if (missingLiveMatches.isEmpty()) {
+			return List.of();
+		}
+
+		List<Match> unresolvedAfterSingleLookup = new ArrayList<>();
+		for (Match missing : missingLiveMatches) {
+			try {
+				Optional<ExternalMatch> refreshed = provider.fetchMatch(missing.getExternalId());
+				if (refreshed.isPresent()) {
+					incomingByExternalId.put(refreshed.get().externalId(), refreshed.get());
+					continue;
+				}
+			} catch (RuntimeException ex) {
+				log.warn("Single-match live reconciliation failed for {} ({}): {}",
+						missing.getExternalId(), missing.getCompetition().getCode(), ex.getMessage());
+			}
+			unresolvedAfterSingleLookup.add(missing);
+		}
+
+		if (!unresolvedAfterSingleLookup.isEmpty()) {
+			Set<String> unresolvedIds = unresolvedAfterSingleLookup.stream()
+					.map(Match::getExternalId)
+					.collect(Collectors.toSet());
+			Set<String> affectedCompetitions = unresolvedAfterSingleLookup.stream()
+					.map(m -> m.getCompetition().getCode())
+					.collect(Collectors.toCollection(LinkedHashSet::new));
+
+			for (String compCode : affectedCompetitions) {
+				try {
+					List<ExternalMatch> compMatches = provider.fetchMatches(compCode);
+					for (ExternalMatch m : compMatches) {
+						if (unresolvedIds.contains(m.externalId())) {
+							incomingByExternalId.put(m.externalId(), m);
+						}
+					}
+				} catch (RuntimeException ex) {
+					log.warn("Competition live reconciliation failed for {}: {}", compCode, ex.getMessage());
+				}
+			}
+		}
+
+		Instant staleCutoff = now.minus(STALE_LIVE_FALLBACK_AGE);
+		List<Long> expiredStaleIds = new ArrayList<>();
+		for (Match missing : missingLiveMatches) {
+			if (!incomingByExternalId.containsKey(missing.getExternalId())
+					&& missing.getUtcDate() != null
+					&& missing.getUtcDate().isBefore(staleCutoff)) {
+				log.info("Finalizing stale live match {} ({}) absent from provider feed after >{}h",
+						missing.getExternalId(), missing.getCompetition().getCode(), STALE_LIVE_FALLBACK_AGE.toHours());
+				expiredStaleIds.add(missing.getId());
+			}
+		}
+		return expiredStaleIds;
 	}
 
 	private Competition upsertCompetition(String provider, ExternalCompetition ext, Instant now) {
@@ -370,4 +535,8 @@ public class SyncService {
 		}
 		return changedCount;
 	}
+
+	private record PersistenceResult(int matchesChanged, int standingsChanged) {}
+
+	private record LiveMatchesWriteResult(int matchesChanged, Set<String> touchedCompetitionCodes) {}
 }

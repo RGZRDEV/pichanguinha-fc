@@ -24,6 +24,10 @@ public interface FootballDataProvider {
 
 	List<ExternalStanding> fetchStandings(String competitionCode);
 
+	default Optional<ExternalMatch> fetchMatch(String externalMatchId) {
+		return Optional.empty();
+	}
+
 	default Optional<ExternalMatchInsights> fetchMatchInsights(String competitionCode, String externalMatchId) {
 		return Optional.empty();
 	}

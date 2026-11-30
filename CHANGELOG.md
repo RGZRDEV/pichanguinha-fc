@@ -2,6 +2,20 @@
 
 Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
 
+## [0.4.1] - 2026-11-30
+
+### Changed
+- `SyncService` ahora ejecuta todas las llamadas HTTP externas fuera de transacciones DB (usando `TransactionTemplate` solo para los upserts locales) para evitar retener conexiones HikariCP durante latencia o timeouts de proveedores externos.
+- `LiveStreamService` ahora despacha broadcasts y heartbeats SSE de forma asíncrona sobre un pool daemon acotado (`ThreadPoolExecutor`) con sincronización por suscriptor y apagado limpio en `@PreDestroy`.
+- `QueryService` elimina consultas N+1 cargando temporadas activas (`SeasonRepository.findByCompetitionIdInAndCurrentTrueOrderByStartDateDesc`) y estadísticas de partidos (`MatchStatisticRepository.findByMatchIdIn`) en lote con `@EntityGraph`.
+
+### Fixed
+- `SyncLogService` persiste el ciclo de vida de `SyncLog` (`RUNNING`/`SUCCESS`/`FAILED`) usando `Propagation.REQUIRES_NEW`, garantizando auditoría de fallos aunque la transacción principal haga rollback.
+- Reconciliación automática de partidos atascados en `IN_PLAY`/`PAUSED` cuando desaparecen de `fetchLiveMatches()`: nuevo `FootballDataProvider.fetchMatch` (`GET /matches/{id}` en `FootballDataOrgClient`), fallback por competición (`fetchMatches`), red de seguridad tras >4 h y salvaguarda en `AdaptivePollingScheduler`.
+- Corregido el filtro combinado `status` + `matchday` en `QueryService.getMatchesByCompetition` (`MatchRepository.findByCompetitionCodeIgnoreCaseAndStatusAndMatchdayOrderByUtcDateAsc`).
+- Cierre explícito (`completeWithError`) de `SseEmitter` desconectados en `LiveStreamService` para evitar fugas de contextos asíncronos.
+- Nueva cobertura de tests (`SyncAndQueryOptimizationsTest`, `LiveStreamServiceTest`, `AdaptivePollingSchedulerTest` y `FootballDataOrgClientTest`, 30 tests totales).
+
 ## [0.4.0] - 2026-11-30
 
 ### Added

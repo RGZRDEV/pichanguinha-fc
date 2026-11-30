@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -109,6 +110,21 @@ public class FootballDataOrgClient implements FootballDataProvider {
 		return envelope.matches().stream()
 				.map(m -> mapMatch(m, m.competition() != null ? m.competition().code() : competitionCodes.getFirst()))
 				.toList();
+	}
+
+	@Override
+	public Optional<ExternalMatch> fetchMatch(String externalMatchId) {
+		if (externalMatchId == null || externalMatchId.isBlank()) {
+			return Optional.empty();
+		}
+		FdMatch match = executeGet("/matches/{id}", FdMatch.class, externalMatchId.trim());
+		if (match == null) {
+			return Optional.empty();
+		}
+		String compCode = match.competition() != null && match.competition().code() != null
+				? match.competition().code()
+				: "UNKNOWN";
+		return Optional.of(mapMatch(match, compCode));
 	}
 
 	@Override
