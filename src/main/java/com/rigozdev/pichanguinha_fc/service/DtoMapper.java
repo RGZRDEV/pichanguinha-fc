@@ -79,6 +79,8 @@ public class DtoMapper {
 	public StandingResponse toStanding(Standing s) {
 		return new StandingResponse(
 				s.getPosition(),
+				s.getGroupName(),
+				s.getGroupOrder(),
 				toTeam(s.getTeam()),
 				s.getPlayedGames(),
 				s.getWon(),
@@ -89,6 +91,8 @@ public class DtoMapper {
 				s.getGoalsAgainst(),
 				s.getGoalDifference(),
 				s.getForm(),
+				s.getZoneCode(),
+				s.getZoneLabel(),
 				s.getUpdatedAt()
 		);
 	}

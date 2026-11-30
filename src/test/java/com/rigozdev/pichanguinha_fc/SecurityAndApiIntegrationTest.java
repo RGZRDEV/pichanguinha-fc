@@ -78,7 +78,11 @@ class SecurityAndApiIntegrationTest {
 		mockMvc.perform(get("/api/v1/competitions/PL/standings"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$", hasSize(8)))
-				.andExpect(jsonPath("$[0].position", is(1)));
+				.andExpect(jsonPath("$[0].position", is(1)))
+				.andExpect(jsonPath("$[0].zoneCode", is("PRIMARY_QUALIFICATION")))
+				.andExpect(jsonPath("$[0].zoneLabel", is("Champions League")))
+				.andExpect(jsonPath("$[4].zoneCode", is("SECONDARY_QUALIFICATION")))
+				.andExpect(jsonPath("$[4].zoneLabel", is("Europa League")));
 
 		// 4. Tick del simulador modifica partidos en vivo y guarda inmediatamente en DB
 		mockMvc.perform(post("/api/v1/admin/simulator/tick?forceGoal=true")

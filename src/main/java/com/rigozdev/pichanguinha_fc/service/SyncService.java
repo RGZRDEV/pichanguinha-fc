@@ -8,6 +8,7 @@ import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalStandi
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalTeam;
 import com.rigozdev.pichanguinha_fc.client.FootballDataProvider;
 import com.rigozdev.pichanguinha_fc.client.ProviderRegistry;
+import com.rigozdev.pichanguinha_fc.client.StandingZoneResolver;
 import com.rigozdev.pichanguinha_fc.config.AppProperties;
 import com.rigozdev.pichanguinha_fc.dto.StandingResponse;
 import com.rigozdev.pichanguinha_fc.dto.SyncSummaryResponse;
@@ -335,23 +336,33 @@ public class SyncService {
 		for (ExternalStanding ext : extStandings) {
 			Team team = upsertTeam(provider, ext.team(), now);
 			Standing standing = standingRepository.findBySeasonIdAndTeamId(season.getId(), team.getId()).orElse(null);
+			String incomingForm = StandingZoneResolver.normalizeForm(ext.form());
 			if (standing == null) {
 				standing = new Standing(
-						season, team, ext.position(), ext.playedGames(), ext.won(), ext.draw(), ext.lost(),
-						ext.points(), ext.goalsFor(), ext.goalsAgainst(), ext.goalDifference(), ext.form(), now
+						season, team, ext.position(), ext.groupName(), ext.groupOrder(),
+						ext.playedGames(), ext.won(), ext.draw(), ext.lost(),
+						ext.points(), ext.goalsFor(), ext.goalsAgainst(), ext.goalDifference(),
+						incomingForm, ext.zoneCode(), ext.zoneLabel(), now
 				);
 				changedCount++;
-			} else if (standing.applyUpdate(
-					ext.position(), ext.playedGames(), ext.won(), ext.draw(), ext.lost(),
-					ext.points(), ext.goalsFor(), ext.goalsAgainst(), ext.goalDifference(), ext.form(), now
-			)) {
-				changedCount++;
+			} else {
+				String effectiveForm = incomingForm != null
+						? incomingForm
+						: StandingZoneResolver.normalizeForm(standing.getForm());
+				if (standing.applyUpdate(
+						ext.position(), ext.groupName(), ext.groupOrder(),
+						ext.playedGames(), ext.won(), ext.draw(), ext.lost(),
+						ext.points(), ext.goalsFor(), ext.goalsAgainst(), ext.goalDifference(),
+						effectiveForm, ext.zoneCode(), ext.zoneLabel(), now
+				)) {
+					changedCount++;
+				}
 			}
 			standingRepository.save(standing);
 		}
 
 		if (changedCount > 0) {
-			List<StandingResponse> table = standingRepository.findBySeasonIdOrderByPositionAsc(season.getId())
+			List<StandingResponse> table = standingRepository.findBySeasonIdOrderByGroupOrderAscPositionAsc(season.getId())
 					.stream()
 					.map(dtoMapper::toStanding)
 					.toList();

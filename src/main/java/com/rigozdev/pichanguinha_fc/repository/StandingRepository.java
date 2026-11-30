@@ -11,5 +11,5 @@ public interface StandingRepository extends JpaRepository<Standing, Long> {
 	Optional<Standing> findBySeasonIdAndTeamId(Long seasonId, Long teamId);
 
 	@EntityGraph(attributePaths = {"team", "season", "season.competition"})
-	List<Standing> findBySeasonIdOrderByPositionAsc(Long seasonId);
+	List<Standing> findBySeasonIdOrderByGroupOrderAscPositionAsc(Long seasonId);
 }
