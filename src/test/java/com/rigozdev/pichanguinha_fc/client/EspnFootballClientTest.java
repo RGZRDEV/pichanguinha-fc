@@ -175,4 +175,95 @@ class EspnFootballClientTest {
 		siteServer.verify();
 		standingsServer.verify();
 	}
+
+	@Test
+	void mapsChileArgentinaAndMlsAndTruncatesLongTeamAbbreviations() {
+		RestClient.Builder siteBuilder = RestClient.builder()
+				.baseUrl("https://site.api.espn.com/apis/site/v2/sports/soccer");
+		RestClient.Builder standingsBuilder = RestClient.builder()
+				.baseUrl("https://site.api.espn.com/apis/v2/sports/soccer");
+
+		MockRestServiceServer siteServer = MockRestServiceServer.bindTo(siteBuilder).build();
+		MockRestServiceServer standingsServer = MockRestServiceServer.bindTo(standingsBuilder).build();
+
+		EspnFootballClient client = new EspnFootballClient(siteBuilder.build(), standingsBuilder.build());
+
+		siteServer.expect(requestTo("https://site.api.espn.com/apis/site/v2/sports/soccer/chi.1/scoreboard"))
+				.andRespond(withSuccess("""
+						{
+						  "leagues": [{ "id": "640", "name": "Chilean Primera División", "slug": "chi.1", "season": { "year": 2026 } }],
+						  "events": []
+						}
+						""", MediaType.APPLICATION_JSON));
+		siteServer.expect(requestTo("https://site.api.espn.com/apis/site/v2/sports/soccer/arg.1/scoreboard"))
+				.andRespond(withSuccess("""
+						{
+						  "leagues": [{ "id": "745", "name": "Argentine Liga Profesional de Fútbol", "slug": "arg.1", "season": { "year": 2026 } }],
+						  "events": []
+						}
+						""", MediaType.APPLICATION_JSON));
+		siteServer.expect(requestTo("https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard"))
+				.andRespond(withSuccess("""
+						{
+						  "leagues": [{ "id": "770", "name": "MLS", "slug": "usa.1", "season": { "year": 2026 } }],
+						  "events": []
+						}
+						""", MediaType.APPLICATION_JSON));
+
+		standingsServer.expect(requestTo("https://site.api.espn.com/apis/v2/sports/soccer/chi.1/standings"))
+				.andRespond(withSuccess("""
+						{
+						  "children": [
+						    {
+						      "name": "2026",
+						      "abbreviation": "2026",
+						      "standings": {
+						        "entries": [
+						          {
+						            "team": {
+						              "id": "9001",
+						              "displayName": "Universidad de Concepción",
+						              "shortDisplayName": "U. Concepción",
+						              "abbreviation": "UDECONCEPCION",
+						              "logos": [{ "href": "https://a.espncdn.com/udec.png" }]
+						            },
+						            "stats": [
+						              { "name": "rank", "value": 1.0 },
+						              { "name": "gamesPlayed", "value": 10.0 },
+						              { "name": "wins", "value": 7.0 },
+						              { "name": "ties", "value": 2.0 },
+						              { "name": "losses", "value": 1.0 },
+						              { "name": "points", "value": 23.0 },
+						              { "name": "pointsFor", "value": 18.0 },
+						              { "name": "pointsAgainst", "value": 8.0 },
+						              { "name": "pointDifferential", "value": 10.0 }
+						            ]
+						          }
+						        ]
+						      }
+						    }
+						  ]
+						}
+						""", MediaType.APPLICATION_JSON));
+
+		var chi = client.fetchCompetition("CHI");
+		assertThat(chi.code()).isEqualTo("CHI");
+		assertThat(chi.areaName()).isEqualTo("Chile");
+
+		var arg = client.fetchCompetition("ARG");
+		assertThat(arg.code()).isEqualTo("ARG");
+		assertThat(arg.areaName()).isEqualTo("Argentina");
+
+		var mls = client.fetchCompetition("MLS");
+		assertThat(mls.code()).isEqualTo("MLS");
+		assertThat(mls.areaName()).isEqualTo("United States");
+
+		var chiStandings = client.fetchStandings("CHI");
+		assertThat(chiStandings).hasSize(1);
+		assertThat(chiStandings.getFirst().team().tla()).isEqualTo("UDECONCEPC");
+		assertThat(chiStandings.getFirst().team().tla()).hasSize(10);
+
+		siteServer.verify();
+		standingsServer.verify();
+	}
 }

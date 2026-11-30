@@ -68,7 +68,11 @@ public class SecurityConfig {
 								"/api/v1/competitions/**",
 								"/api/v1/matches/**",
 								"/api/v1/standings/**",
-								"/api/v1/stream/**"
+								"/api/v1/stream/**",
+								"/v3/api-docs",
+								"/v3/api-docs/**",
+								"/swagger-ui.html",
+								"/swagger-ui/**"
 						).permitAll()
 						.requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
 						.anyRequest().denyAll()

@@ -3,9 +3,11 @@ package com.rigozdev.pichanguinha_fc;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -32,6 +35,7 @@ class SecurityAndApiIntegrationTest {
 		mockMvc.perform(get("/api/v1/health"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status", is("UP")))
+				.andExpect(jsonPath("$.version", notNullValue()))
 				.andExpect(jsonPath("$.provider", is("simulated-live")));
 	}
 
@@ -107,5 +111,43 @@ class SecurityAndApiIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(header().string("X-Accel-Buffering", "no"))
 				.andExpect(header().string("Cache-Control", "no-cache, no-transform"));
+	}
+
+	@Test
+	void openApiDocsAndSwaggerUiAreAccessible() throws Exception {
+		mockMvc.perform(get("/v3/api-docs"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.info.title", is("Pichanguinha FC API")))
+				.andExpect(jsonPath("$.info.version", notNullValue()))
+				.andExpect(jsonPath("$.components.securitySchemes.ApiKeyAuth.name", is("X-API-Key")))
+				.andExpect(jsonPath("$.paths['/api/v1/health']", notNullValue()));
+
+		mockMvc.perform(get("/swagger-ui/index.html"))
+				.andExpect(status().isOk());
+	}
+
+	@Test
+	void globalExceptionHandlerReturnsRfc7807ProblemDetails() throws Exception {
+		mockMvc.perform(get("/api/v1/competitions/INVALID!CODE/matches"))
+				.andExpect(status().isBadRequest())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.status", is(400)));
+
+		mockMvc.perform(get("/api/v1/matches/not-a-number"))
+				.andExpect(status().isBadRequest())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.status", is(400)));
+
+		mockMvc.perform(get("/api/v1/matches/999999"))
+				.andExpect(status().isNotFound())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.status", is(404)))
+				.andExpect(jsonPath("$.title", is("Resource Not Found")));
+
+		mockMvc.perform(get("/api/v1/competitions/PL/non-existent-subpath"))
+				.andExpect(status().isNotFound())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.status", is(404)))
+				.andExpect(jsonPath("$.title", is("Not Found")));
 	}
 }

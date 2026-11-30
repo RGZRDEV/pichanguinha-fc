@@ -10,6 +10,7 @@ import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalTeam;
 import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
 import com.rigozdev.pichanguinha_fc.exception.ExternalProviderException;
 import com.rigozdev.pichanguinha_fc.exception.ResourceNotFoundException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -23,15 +24,16 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
  * Adaptador real hacia la API pública de ESPN Soccer (sin API key requerida).
- * Soporta Premier League (PL), CONMEBOL Libertadores (CLI), La Liga (PD),
- * UEFA Champions League (CL), Serie A (SA) y Bundesliga (BL1) con marcadores
- * y estadísticas reales en tiempo real.
+ * Soporta Premier League (PL), CONMEBOL Libertadores (CLI), Primera División de Chile (CHI),
+ * Liga Profesional Argentina (ARG), MLS (MLS), La Liga (PD), UEFA Champions League (CL),
+ * Serie A (SA) y Bundesliga (BL1) con marcadores y estadísticas reales en tiempo real.
  */
 @Component
 public class EspnFootballClient implements FootballDataProvider {
@@ -43,11 +45,17 @@ public class EspnFootballClient implements FootballDataProvider {
 	private static final Map<String, LeagueSpec> LEAGUES = Map.of(
 			"PL", new LeagueSpec("PL", "eng.1", "England"),
 			"CLI", new LeagueSpec("CLI", "conmebol.libertadores", "South America"),
+			"CHI", new LeagueSpec("CHI", "chi.1", "Chile"),
+			"ARG", new LeagueSpec("ARG", "arg.1", "Argentina"),
+			"MLS", new LeagueSpec("MLS", "usa.1", "United States"),
 			"PD", new LeagueSpec("PD", "esp.1", "Spain"),
 			"CL", new LeagueSpec("CL", "uefa.champions", "Europe"),
 			"SA", new LeagueSpec("SA", "ita.1", "Italy"),
 			"BL1", new LeagueSpec("BL1", "ger.1", "Germany")
 	);
+
+	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+	private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 
 	private final RestClient siteClient;
 	private final RestClient standingsClient;
@@ -55,19 +63,22 @@ public class EspnFootballClient implements FootballDataProvider {
 	@Autowired
 	public EspnFootballClient() {
 		this(
-				RestClient.builder()
-						.baseUrl("https://site.api.espn.com/apis/site/v2/sports/soccer")
-						.defaultHeader("Accept", "application/json")
-						.defaultHeader("Accept-Encoding", "identity")
-						.defaultHeader("User-Agent", "Mozilla/5.0")
-						.build(),
-				RestClient.builder()
-						.baseUrl("https://site.api.espn.com/apis/v2/sports/soccer")
-						.defaultHeader("Accept", "application/json")
-						.defaultHeader("Accept-Encoding", "identity")
-						.defaultHeader("User-Agent", "Mozilla/5.0")
-						.build()
+				buildClient("https://site.api.espn.com/apis/site/v2/sports/soccer"),
+				buildClient("https://site.api.espn.com/apis/v2/sports/soccer")
 		);
+	}
+
+	private static RestClient buildClient(String baseUrl) {
+		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+		factory.setConnectTimeout(CONNECT_TIMEOUT);
+		factory.setReadTimeout(READ_TIMEOUT);
+		return RestClient.builder()
+				.requestFactory(factory)
+				.baseUrl(baseUrl)
+				.defaultHeader("Accept", "application/json")
+				.defaultHeader("Accept-Encoding", "identity")
+				.defaultHeader("User-Agent", "Mozilla/5.0")
+				.build();
 	}
 
 	EspnFootballClient(RestClient siteClient, RestClient standingsClient) {
@@ -91,13 +102,13 @@ public class EspnFootballClient implements FootballDataProvider {
 			throw new ExternalProviderException("ESPN returned no league metadata for " + spec.code());
 		}
 		String emblem = (league.logos() != null && !league.logos().isEmpty())
-				? league.logos().getFirst().href()
+				? truncate(league.logos().getFirst().href(), 512)
 				: null;
 		return new ExternalCompetition(
 				league.id() != null ? league.id() : spec.slug(),
 				spec.code(),
-				league.name() != null ? league.name() : spec.code(),
-				spec.areaName(),
+				truncate(league.name() != null ? league.name() : spec.code(), 120),
+				truncate(spec.areaName(), 80),
 				emblem,
 				mapSeason(spec.slug(), league.season())
 		);
@@ -202,14 +213,17 @@ public class EspnFootballClient implements FootballDataProvider {
 						: null;
 				ExternalTeam team = new ExternalTeam(
 						entry.team().id(),
-						nonBlank(entry.team().displayName(), entry.team().name()),
-						nonBlank(entry.team().shortDisplayName(), entry.team().displayName()),
-						entry.team().abbreviation(),
+						truncate(nonBlank(entry.team().displayName(), entry.team().name()), 120),
+						truncate(nonBlank(entry.team().shortDisplayName(), entry.team().displayName()), 80),
+						truncate(entry.team().abbreviation(), 10),
 						logo
 				);
-				String form = child.name() != null && payload.children().size() > 1
-						? child.abbreviation()
-						: statDisplay(statMap, "overall", null);
+				String form = truncate(
+						child.name() != null && payload.children().size() > 1
+								? child.abbreviation()
+								: statDisplay(statMap, "overall", null),
+						32
+				);
 
 				byTeamId.put(team.externalId(), new ExternalStanding(
 						effectivePosition,
@@ -325,9 +339,9 @@ public class EspnFootballClient implements FootballDataProvider {
 		}
 		return new ExternalTeam(
 				t.id() != null ? t.id() : "unknown",
-				nonBlank(t.displayName(), t.name()),
-				nonBlank(t.shortDisplayName(), t.displayName()),
-				t.abbreviation(),
+				truncate(nonBlank(t.displayName(), t.name()), 120),
+				truncate(nonBlank(t.shortDisplayName(), t.displayName()), 80),
+				truncate(t.abbreviation(), 10),
 				t.logo()
 		);
 	}
@@ -488,6 +502,14 @@ public class EspnFootballClient implements FootballDataProvider {
 			return primary;
 		}
 		return (fallback != null && !fallback.isBlank()) ? fallback : "Unknown";
+	}
+
+	private static String truncate(String value, int maxLen) {
+		if (value == null) {
+			return null;
+		}
+		String trimmed = value.trim();
+		return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
 	}
 
 	private record LeagueSpec(String code, String slug, String areaName) {}

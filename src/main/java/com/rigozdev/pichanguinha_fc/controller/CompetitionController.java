@@ -5,6 +5,11 @@ import com.rigozdev.pichanguinha_fc.dto.MatchResponse;
 import com.rigozdev.pichanguinha_fc.dto.StandingResponse;
 import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
 import com.rigozdev.pichanguinha_fc.service.QueryService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Pattern;
 import java.util.List;
 import org.springframework.validation.annotation.Validated;
@@ -17,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/competitions")
 @Validated
+@Tag(name = "Competitions", description = "Competiciones seguidas, partidos por liga y tablas de posiciones")
 public class CompetitionController {
 
 	private final QueryService queryService;
@@ -26,21 +32,48 @@ public class CompetitionController {
 	}
 
 	@GetMapping
+	@Operation(
+			summary = "Listar competiciones disponibles",
+			description = "Devuelve todas las competiciones sincronizadas en PostgreSQL ordenadas alfabéticamente."
+	)
+	@ApiResponse(responseCode = "200", description = "Listado de competiciones obtenido")
 	public List<CompetitionResponse> listCompetitions() {
 		return queryService.getCompetitions();
 	}
 
 	@GetMapping("/{code}/matches")
+	@Operation(
+			summary = "Listar partidos de una competición",
+			description = "Retorna los partidos de la competición indicada con filtros opcionales por estado o jornada."
+	)
+	@ApiResponses({
+			@ApiResponse(responseCode = "200", description = "Listado de partidos obtenido"),
+			@ApiResponse(responseCode = "400", description = "Código de competición o parámetros inválidos"),
+			@ApiResponse(responseCode = "404", description = "Competición no encontrada")
+	})
 	public List<MatchResponse> getMatches(
+			@Parameter(description = "Código de competición (ej. PL, CLI, CHI, ARG, MLS, PD, CL, SA)", example = "PL")
 			@PathVariable @Pattern(regexp = "^[A-Za-z0-9_-]{2,16}$") String code,
+			@Parameter(description = "Filtrar por estado de partido")
 			@RequestParam(required = false) MatchStatus status,
+			@Parameter(description = "Filtrar por número de jornada")
 			@RequestParam(required = false) Integer matchday
 	) {
 		return queryService.getMatchesByCompetition(code, status, matchday);
 	}
 
 	@GetMapping("/{code}/standings")
+	@Operation(
+			summary = "Obtener tabla de posiciones de una competición",
+			description = "Devuelve la tabla de posiciones de la temporada activa para la competición indicada."
+	)
+	@ApiResponses({
+			@ApiResponse(responseCode = "200", description = "Tabla de posiciones obtenida"),
+			@ApiResponse(responseCode = "400", description = "Código de competición inválido"),
+			@ApiResponse(responseCode = "404", description = "Competición o temporada activa no encontrada")
+	})
 	public List<StandingResponse> getStandings(
+			@Parameter(description = "Código de competición (ej. PL, CHI, ARG, MLS)", example = "CHI")
 			@PathVariable @Pattern(regexp = "^[A-Za-z0-9_-]{2,16}$") String code
 	) {
 		return queryService.getStandingsByCompetition(code);

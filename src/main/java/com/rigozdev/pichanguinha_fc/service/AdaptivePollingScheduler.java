@@ -63,7 +63,11 @@ public class AdaptivePollingScheduler {
 				List<String> codes = appProperties.provider().trackedCompetitions();
 				if (codes != null) {
 					for (String code : codes) {
-						syncService.syncCompetition(code);
+						try {
+							syncService.syncCompetition(code);
+						} catch (Exception ex) {
+							log.warn("Adaptive polling sync failed for {}: {}", code, ex.getMessage());
+						}
 					}
 				}
 			}

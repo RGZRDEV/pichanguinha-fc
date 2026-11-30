@@ -32,8 +32,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
@@ -56,6 +59,7 @@ public class SyncService {
 	private final SyncLogRepository syncLogRepository;
 	private final DtoMapper dtoMapper;
 	private final ApplicationEventPublisher eventPublisher;
+	private final ObjectProvider<SyncService> selfProvider;
 
 	public SyncService(
 			ProviderRegistry providerRegistry,
@@ -68,7 +72,8 @@ public class SyncService {
 			StandingRepository standingRepository,
 			SyncLogRepository syncLogRepository,
 			DtoMapper dtoMapper,
-			ApplicationEventPublisher eventPublisher
+			ApplicationEventPublisher eventPublisher,
+			ObjectProvider<SyncService> selfProvider
 	) {
 		this.providerRegistry = providerRegistry;
 		this.appProperties = appProperties;
@@ -81,6 +86,7 @@ public class SyncService {
 		this.syncLogRepository = syncLogRepository;
 		this.dtoMapper = dtoMapper;
 		this.eventPublisher = eventPublisher;
+		this.selfProvider = selfProvider;
 	}
 
 	@EventListener(ApplicationReadyEvent.class)
@@ -88,18 +94,27 @@ public class SyncService {
 		if (!appProperties.provider().polling().enabled()) {
 			return;
 		}
-		if (competitionRepository.count() > 0) {
-			return;
-		}
 		List<String> codes = appProperties.provider().trackedCompetitions();
 		if (codes == null || codes.isEmpty()) {
 			return;
 		}
-		log.info("Database is empty; bootstrapping competitions {} from provider '{}'",
-				codes, providerRegistry.activeProvider().providerName());
-		for (String code : codes) {
+		Set<String> existingCodes = competitionRepository.findAll().stream()
+				.map(c -> c.getCode().toUpperCase())
+				.collect(Collectors.toSet());
+		List<String> missingCodes = codes.stream()
+				.map(c -> c.trim().toUpperCase())
+				.filter(c -> !c.isBlank() && !existingCodes.contains(c))
+				.distinct()
+				.toList();
+		if (missingCodes.isEmpty()) {
+			return;
+		}
+		log.info("Bootstrapping missing competitions {} from provider '{}'",
+				missingCodes, providerRegistry.activeProvider().providerName());
+		SyncService proxy = selfProvider.getObject();
+		for (String code : missingCodes) {
 			try {
-				syncCompetition(code);
+				proxy.syncCompetition(code);
 			} catch (Exception ex) {
 				log.warn("Bootstrap sync failed for competition {}: {}", code, ex.getMessage());
 			}

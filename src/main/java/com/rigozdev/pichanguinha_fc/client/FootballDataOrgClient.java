@@ -8,6 +8,7 @@ import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalTeam;
 import com.rigozdev.pichanguinha_fc.config.AppProperties;
 import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
 import com.rigozdev.pichanguinha_fc.exception.ExternalProviderException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayDeque;
@@ -16,6 +17,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -38,7 +40,11 @@ public class FootballDataOrgClient implements FootballDataProvider {
 		String baseUrl = cfg != null && cfg.baseUrl() != null && !cfg.baseUrl().isBlank()
 				? cfg.baseUrl()
 				: "https://api.football-data.org/v4";
+		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+		factory.setConnectTimeout(Duration.ofSeconds(5));
+		factory.setReadTimeout(Duration.ofSeconds(10));
 		this.restClient = RestClient.builder()
+				.requestFactory(factory)
 				.baseUrl(baseUrl)
 				.defaultHeader("Accept", "application/json")
 				.build();

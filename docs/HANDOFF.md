@@ -4,45 +4,48 @@
 
 ## Estado Actual
 
-- **Última actualización:** 2026-11-29 (desde macOS)
-- **Rama activa:** `develop` (alineada con `main`)
-- **Último hito:** Análisis técnico exhaustivo completado y configuración inicial de portabilidad macOS ↔ Windows (`AGENTS.md`, skill `session-handoff`, `.gitattributes`, `.editorconfig` y permisos `+x` de `gradlew`).
+- **Última actualización:** 2026-11-30 (desde Windows)
+- **Rama activa:** `develop` (versión `0.2.0` commiteada tras code review)
+- **Último hito:** Soporte para `CHI`, `ARG` y `MLS` en ESPN, bootstrap incremental en `SyncService`, hardening de seguridad/estabilidad (`RateLimitFilter`, timeouts HTTP, pool de scheduler, manejo integral RFC 7807 en `GlobalExceptionHandler`), documentación **Swagger / OpenAPI 3** (`/swagger-ui.html`, `/v3/api-docs`) y versionado independiente `0.2.0` expuesto en `GET /api/v1/health`.
 
 ## Completado Recientemente
 
-- Sincronización local de la rama `develop` desde `origin/develop`.
-- Auditoría completa de arquitectura, Flyway (`src/main/resources/db/migration/V1__init_schema.sql`), seguridad, proveedores externos y streaming SSE.
-- Configuración de portabilidad multiplataforma y memoria persistente de sesiones para Warp + `agy`.
+- **Nuevas ligas y sincronización robusta:**
+  - `EspnFootballClient`: soporte para `CHI` (`chi.1`), `ARG` (`arg.1`) y `MLS` (`usa.1`), truncamiento defensivo según esquema PostgreSQL y timeouts HTTP (`5s` connect / `10s` read, igual en `FootballDataOrgClient`).
+  - `SyncService.bootstrapOnStartup()`: detecta y sincroniza automáticamente competencias nuevas faltantes en PostgreSQL usando proxy Spring (`ObjectProvider<SyncService>`).
+  - `AdaptivePollingScheduler`: aislamiento de errores por liga durante ciclos idle + `spring.task.scheduling.pool.size=4`.
+- **Seguridad, errores RFC 7807, Swagger y versionado `0.2.0`:**
+  - `RateLimitFilter` + `LiveStreamController`: purga periódica de ventanas vencidas en memoria y uso de `request.getRemoteAddr()` con `server.forward-headers-strategy=framework` (resistente a spoofing de `X-Forwarded-For`).
+  - `GlobalExceptionHandler`: cobertura integral RFC 7807 (`400`, `404`/`NoResourceFoundException`, `405`, `409`, `415`, `502`, `500`) y manejo silencioso de desconexiones SSE (`AsyncRequestNotUsableException`).
+  - `OpenApiConfig` + anotaciones OpenAPI en los 5 controladores (`springdoc-openapi-starter-webmvc-ui:3.2.1`) con esquema `X-API-Key` y toggle `APP_SWAGGER_ENABLED`.
+  - Versionado independiente `0.2.0` (`build.gradle` + `springBoot { buildInfo() }`, campo `"version"` en `GET /api/v1/health`, `CHANGELOG.md` y regla en `AGENTS.md`).
+  - Tests ampliados (`EspnFootballClientTest`, `RateLimitFilterTest`, `SecurityAndApiIntegrationTest`).
 
 ## Pendientes Priorizados (Backlog Técnico)
 
-### P0 — Críticos (Seguridad, Fiabilidad y Consistencia)
-1. **Rate limiter y SSE cap seguros:** Corregir fuga de memoria sin expiración en `windows` y lectura insegura de `X-Forwarded-For` en `src/main/java/com/rigozdev/pichanguinha_fc/config/RateLimitFilter.java` y `src/main/java/com/rigozdev/pichanguinha_fc/controller/LiveStreamController.java`.
-2. **Timeouts HTTP + pool de scheduler + conexiones BD:**
-   - Configurar timeouts de conexión/lectura en `RestClient` (`src/main/java/com/rigozdev/pichanguinha_fc/client/EspnFootballClient.java` y `FootballDataOrgClient.java`).
-   - Sacar llamadas HTTP externas fuera de `@Transactional` en `src/main/java/com/rigozdev/pichanguinha_fc/service/SyncService.java` para no retener conexiones HikariCP.
-   - Configurar `spring.task.scheduling.pool.size=4` en `src/main/resources/application.properties` para que el polling no bloquee el heartbeat SSE (25s).
-3. **Partidos atascados en `IN_PLAY`:** Reconciliar partidos que desaparecen de `fetchLiveMatches()` en `src/main/java/com/rigozdev/pichanguinha_fc/service/AdaptivePollingScheduler.java` y `FootballDataOrgClient.java`.
+### Próximo Hito Funcional
+- **Cuentas de usuario, registro e inicio de sesión (Auth):** diseñar esquema Flyway `V2__*.sql`, estrategia JWT/refresh cookie, adaptación de CORS (`Authorization` / `PUT`/`PATCH`/`DELETE` / `allowCredentials`) y endpoints `/api/v1/auth/**`.
 
-### P1 — Altos (Rendimiento y Bugs Funcionales)
-- Eliminar consultas N+1 de estadísticas y temporadas en `src/main/java/com/rigozdev/pichanguinha_fc/service/QueryService.java`.
-- Corregir filtro combinado `status` + `matchday` en `QueryService.java` (actualmente `else if` ignora `matchday`).
-- Persistir `SyncLog` de fallos con `Propagation.REQUIRES_NEW` para evitar rollback en `SyncService.java`.
+### P0/P1 — Optimizaciones de Backend Pendientes
+- Sacar llamadas HTTP externas fuera de `@Transactional` en `SyncService.java` para no retener conexiones HikariCP.
+- Reconciliar partidos atascados en `IN_PLAY` cuando desaparecen de `fetchLiveMatches()` en `AdaptivePollingScheduler.java` y `FootballDataOrgClient.java`.
+- Eliminar consultas N+1 de estadísticas y temporadas + corregir filtro combinado `status` + `matchday` en `QueryService.java`.
+- Persistir `SyncLog` de fallos con `Propagation.REQUIRES_NEW` en `SyncService.java`.
 - Evitar doble llamada al scoreboard de ESPN por ciclo en `EspnFootballClient.java`.
-- Hacer broadcast SSE asíncrono y cerrar emitters fallidos en `src/main/java/com/rigozdev/pichanguinha_fc/service/LiveStreamService.java`.
-- Corregir self-invocation AOP en `SyncService.bootstrapOnStartup()` y agregar soporte o exclusión en `dev` para `CLI` en `SimulatedLiveProvider.java`.
+- Hacer broadcast SSE asíncrono y cerrar emitters fallidos en `LiveStreamService.java`.
+- Agregar soporte o exclusión en `dev` para `CLI`/`CHI`/`ARG`/`MLS` en `SimulatedLiveProvider.java`.
 
 ### P2 — Calidad y CI/CD
 - Agregar GitHub Actions (`.github/workflows/ci.yml`) ejecutando `./gradlew test`.
-- Manejar `HandlerMethodValidationException` y `NoResourceFoundException` en `src/main/java/com/rigozdev/pichanguinha_fc/exception/GlobalExceptionHandler.java`.
-- Ampliar tests unitarios/integración para `RateLimitFilter`, `LiveStreamService` y `AdaptivePollingScheduler`.
+- Ampliar tests unitarios para `LiveStreamService` y `AdaptivePollingScheduler`.
 
 ## Decisiones Técnicas Vigentes
 
-- No sincronizar `~/.gemini/antigravity-cli` vía nube entre macOS y Windows (SQLite WAL + rutas absolutas); toda la continuidad vive en Git (`AGENTS.md` + `docs/HANDOFF.md`).
-- Mantener despliegue *single-replica* en Railway por ahora (multi-réplica requerirá ShedLock + Redis Pub/Sub).
+- Versionado **independiente** por repositorio (SemVer `MAJOR.MINOR.PATCH` en `build.gradle` + `CHANGELOG.md` + tags anotados en `main`), manteniendo `/api/v1` estable para cambios retrocompatibles.
+- No sincronizar `~/.gemini/antigravity-cli` vía nube entre macOS y Windows; toda la continuidad vive en Git (`AGENTS.md` + `docs/HANDOFF.md`).
+- Mantener despliegue *single-replica* en Railway por ahora.
 
 ## Próximo Paso Exacto al Retomar (en Windows o macOS)
 
-1. Verificar en Windows que `git pull` trae `develop` limpio y que `.\gradlew.bat test` pasa en verde.
-2. Comenzar la ronda de **Hardening P0 del Backend** (empezando por timeouts HTTP + sacar fetch de `@Transactional` + `RateLimitFilter` con expiración y proxy confiable).
+1. Definir arquitectura del módulo de **cuentas, registro y login** (JWT vs cookies `HttpOnly`, roles `USER`/`ADMIN`, favoritos o personalización por usuario).
+2. Integrar `develop` → `main` y crear tags `v0.2.0` cuando se decida desplegar esta versión a Railway y Vercel.
