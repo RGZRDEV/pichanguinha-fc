@@ -1,9 +1,11 @@
 package com.rigozdev.pichanguinha_fc.controller;
 
+import com.rigozdev.pichanguinha_fc.dto.CompetitionLeadersResponse;
 import com.rigozdev.pichanguinha_fc.dto.CompetitionResponse;
 import com.rigozdev.pichanguinha_fc.dto.MatchResponse;
 import com.rigozdev.pichanguinha_fc.dto.StandingResponse;
 import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
+import com.rigozdev.pichanguinha_fc.service.MatchInsightsService;
 import com.rigozdev.pichanguinha_fc.service.QueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -26,9 +28,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class CompetitionController {
 
 	private final QueryService queryService;
+	private final MatchInsightsService matchInsightsService;
 
-	public CompetitionController(QueryService queryService) {
+	public CompetitionController(QueryService queryService, MatchInsightsService matchInsightsService) {
 		this.queryService = queryService;
+		this.matchInsightsService = matchInsightsService;
 	}
 
 	@GetMapping
@@ -77,5 +81,22 @@ public class CompetitionController {
 			@PathVariable @Pattern(regexp = "^[A-Za-z0-9_-]{2,16}$") String code
 	) {
 		return queryService.getStandingsByCompetition(code);
+	}
+
+	@GetMapping("/{code}/leaders")
+	@Operation(
+			summary = "Obtener goleadores y asistidores de una competición",
+			description = "Retorna el ranking de máximos goleadores y asistidores de la competición indicada (con caché TTL de 15 min)."
+	)
+	@ApiResponses({
+			@ApiResponse(responseCode = "200", description = "Ranking de goleadores y asistidores obtenido"),
+			@ApiResponse(responseCode = "400", description = "Código de competición inválido"),
+			@ApiResponse(responseCode = "404", description = "Competición no encontrada")
+	})
+	public CompetitionLeadersResponse getLeaders(
+			@Parameter(description = "Código de competición (ej. PL, CHI, ARG, MLS)", example = "PL")
+			@PathVariable @Pattern(regexp = "^[A-Za-z0-9_-]{2,16}$") String code
+	) {
+		return matchInsightsService.getCompetitionLeaders(code);
 	}
 }
