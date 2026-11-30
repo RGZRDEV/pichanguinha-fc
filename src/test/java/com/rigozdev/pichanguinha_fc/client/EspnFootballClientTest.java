@@ -5,6 +5,9 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
+import com.rigozdev.pichanguinha_fc.entity.StandingZone;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -262,6 +265,250 @@ class EspnFootballClientTest {
 		assertThat(chiStandings).hasSize(1);
 		assertThat(chiStandings.getFirst().team().tla()).isEqualTo("UDECONCEPC");
 		assertThat(chiStandings.getFirst().team().tla()).hasSize(10);
+
+		siteServer.verify();
+		standingsServer.verify();
+	}
+
+	@Test
+	void sortsMultiGroupStandingsByRealRankAndMapsZones() {
+		RestClient.Builder siteBuilder = RestClient.builder()
+				.baseUrl("https://site.api.espn.com/apis/site/v2/sports/soccer");
+		RestClient.Builder standingsBuilder = RestClient.builder()
+				.baseUrl("https://site.api.espn.com/apis/v2/sports/soccer");
+
+		MockRestServiceServer siteServer = MockRestServiceServer.bindTo(siteBuilder).build();
+		MockRestServiceServer standingsServer = MockRestServiceServer.bindTo(standingsBuilder).build();
+
+		EspnFootballClient client = new EspnFootballClient(siteBuilder.build(), standingsBuilder.build());
+
+		standingsServer.expect(requestTo("https://site.api.espn.com/apis/v2/sports/soccer/arg.1/standings"))
+				.andRespond(withSuccess("""
+						{
+						  "children": [
+						    {
+						      "name": "Group A",
+						      "abbreviation": "Group A",
+						      "standings": {
+						        "entries": [
+						          {
+						            "team": { "id": "11", "displayName": "Boca Juniors", "shortDisplayName": "Boca", "abbreviation": "BOC" },
+						            "stats": [
+						              { "name": "rank", "value": 9.0 },
+						              { "name": "gamesPlayed", "value": 16.0 },
+						              { "name": "wins", "value": 5.0 },
+						              { "name": "ties", "value": 5.0 },
+						              { "name": "losses", "value": 6.0 },
+						              { "name": "points", "value": 20.0 },
+						              { "name": "pointsFor", "value": 18.0 },
+						              { "name": "pointsAgainst", "value": 19.0 },
+						              { "name": "pointDifferential", "value": -1.0 },
+						              { "name": "overall", "displayValue": "5-5-6" }
+						            ]
+						          },
+						          {
+						            "team": { "id": "10", "displayName": "Rosario Central", "shortDisplayName": "Rosario", "abbreviation": "ROS" },
+						            "stats": [
+						              { "name": "rank", "value": 1.0 },
+						              { "name": "gamesPlayed", "value": 16.0 },
+						              { "name": "wins", "value": 11.0 },
+						              { "name": "ties", "value": 3.0 },
+						              { "name": "losses", "value": 2.0 },
+						              { "name": "points", "value": 36.0 },
+						              { "name": "pointsFor", "value": 28.0 },
+						              { "name": "pointsAgainst", "value": 10.0 },
+						              { "name": "pointDifferential", "value": 18.0 },
+						              { "name": "overall", "displayValue": "11-3-2" }
+						            ]
+						          }
+						        ]
+						      }
+						    },
+						    {
+						      "name": "Group B",
+						      "abbreviation": "Group B",
+						      "standings": {
+						        "entries": [
+						          {
+						            "team": { "id": "20", "displayName": "River Plate", "shortDisplayName": "River", "abbreviation": "RIV" },
+						            "stats": [
+						              { "name": "rank", "value": 1.0 },
+						              { "name": "gamesPlayed", "value": 16.0 },
+						              { "name": "wins", "value": 10.0 },
+						              { "name": "ties", "value": 4.0 },
+						              { "name": "losses", "value": 2.0 },
+						              { "name": "points", "value": 34.0 },
+						              { "name": "pointsFor", "value": 26.0 },
+						              { "name": "pointsAgainst", "value": 11.0 },
+						              { "name": "pointDifferential", "value": 15.0 }
+						            ]
+						          }
+						        ]
+						      }
+						    }
+						  ]
+						}
+						""", MediaType.APPLICATION_JSON));
+
+		var standings = client.fetchStandings("ARG");
+
+		assertThat(standings).hasSize(3);
+		// Group A sorted by real rank (1 before 9), not ESPN's alphabetical input order
+		assertThat(standings.get(0).team().shortName()).isEqualTo("Rosario");
+		assertThat(standings.get(0).position()).isEqualTo(1);
+		assertThat(standings.get(0).groupName()).isEqualTo("Zona A");
+		assertThat(standings.get(0).groupOrder()).isEqualTo(0);
+		assertThat(standings.get(0).zoneCode()).isEqualTo(StandingZone.PRIMARY_QUALIFICATION);
+		assertThat(standings.get(0).zoneLabel()).isEqualTo("Playoffs (Octavos de final)");
+
+		assertThat(standings.get(1).team().shortName()).isEqualTo("Boca");
+		assertThat(standings.get(1).position()).isEqualTo(9);
+		assertThat(standings.get(1).zoneCode()).isNull();
+
+		// Group B keeps real rank 1 and groupOrder 1, form is null (not "Group B" or "10-4-2")
+		assertThat(standings.get(2).team().shortName()).isEqualTo("River");
+		assertThat(standings.get(2).position()).isEqualTo(1);
+		assertThat(standings.get(2).groupName()).isEqualTo("Zona B");
+		assertThat(standings.get(2).groupOrder()).isEqualTo(1);
+		assertThat(standings.get(2).form()).isNull();
+
+		siteServer.verify();
+		standingsServer.verify();
+	}
+
+	@Test
+	void computesPureLeagueOnlyLastFiveFormFromFinishedSeasonMatchesWithTtlCaching() {
+		RestClient.Builder siteBuilder = RestClient.builder()
+				.baseUrl("https://site.api.espn.com/apis/site/v2/sports/soccer");
+		RestClient.Builder standingsBuilder = RestClient.builder()
+				.baseUrl("https://site.api.espn.com/apis/v2/sports/soccer");
+
+		MockRestServiceServer siteServer = MockRestServiceServer.bindTo(siteBuilder).build();
+		MockRestServiceServer standingsServer = MockRestServiceServer.bindTo(standingsBuilder).build();
+
+		EspnFootballClient client = new EspnFootballClient(siteBuilder.build(), standingsBuilder.build(), true);
+		int year = LocalDate.now(ZoneOffset.UTC).getYear();
+
+		String standingsJson = """
+				{
+				  "children": [
+				    {
+				      "name": "2026-27 English Premier League",
+				      "abbreviation": "2026-2027",
+				      "standings": {
+				        "entries": [
+				          {
+				            "team": { "id": "359", "displayName": "Arsenal", "shortDisplayName": "Arsenal", "abbreviation": "ARS" },
+				            "stats": [
+				              { "name": "rank", "value": 1.0 },
+				              { "name": "gamesPlayed", "value": 12.0 },
+				              { "name": "wins", "value": 9.0 },
+				              { "name": "ties", "value": 2.0 },
+				              { "name": "losses", "value": 1.0 },
+				              { "name": "points", "value": 29.0 },
+				              { "name": "pointsFor", "value": 19.0 },
+				              { "name": "pointsAgainst", "value": 9.0 },
+				              { "name": "pointDifferential", "value": 10.0 }
+				            ],
+				            "note": { "description": "Champions League", "color": "#81D6AC" }
+				          }
+				        ]
+				      }
+				    }
+				  ]
+				}
+				""";
+
+		// First standings fetch computes pure league-only last-5 form from finished matches inside current season
+		standingsServer.expect(requestTo("https://site.api.espn.com/apis/v2/sports/soccer/eng.1/standings"))
+				.andRespond(withSuccess(standingsJson, MediaType.APPLICATION_JSON));
+		siteServer.expect(requestTo("https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=" + year + "&limit=500"))
+				.andRespond(withSuccess("""
+						{
+						  "leagues": [
+						    { "id": "23", "name": "English Premier League", "season": { "year": 2026, "startDate": "2026-08-01T00:00Z", "endDate": "2027-06-01T00:00Z" } }
+						  ],
+						  "events": [
+						    {
+						      "id": "old-season",
+						      "date": "2026-05-10T14:00Z",
+						      "status": { "type": { "state": "post" } },
+						      "competitions": [{ "competitors": [
+						        { "homeAway": "home", "score": "0", "form": "LLLLL", "team": { "id": "359" } },
+						        { "homeAway": "away", "score": "3", "team": { "id": "999" } }
+						      ]}]
+						    },
+						    {
+						      "id": "m1",
+						      "date": "2026-10-18T14:00Z",
+						      "status": { "type": { "state": "post" } },
+						      "competitions": [{ "competitors": [
+						        { "homeAway": "home", "score": "2", "form": "DDDWW", "team": { "id": "359" } },
+						        { "homeAway": "away", "score": "0", "team": { "id": "101" } }
+						      ]}]
+						    },
+						    {
+						      "id": "m2",
+						      "date": "2026-10-25T14:00Z",
+						      "status": { "type": { "state": "post" } },
+						      "competitions": [{ "competitors": [
+						        { "homeAway": "away", "score": "1", "form": "DDDWW", "team": { "id": "359" } },
+						        { "homeAway": "home", "score": "0", "team": { "id": "102" } }
+						      ]}]
+						    },
+						    {
+						      "id": "m3",
+						      "date": "2026-11-01T14:00Z",
+						      "status": { "type": { "state": "post" } },
+						      "competitions": [{ "competitors": [
+						        { "homeAway": "home", "score": "3", "form": "DDDWW", "team": { "id": "359" } },
+						        { "homeAway": "away", "score": "1", "team": { "id": "103" } }
+						      ]}]
+						    },
+						    {
+						      "id": "m4",
+						      "date": "2026-11-22T14:00Z",
+						      "status": { "type": { "state": "post" } },
+						      "competitions": [{ "competitors": [
+						        { "homeAway": "home", "score": "1", "form": "DDDWW", "team": { "id": "359" } },
+						        { "homeAway": "away", "score": "1", "team": { "id": "104" } }
+						      ]}]
+						    },
+						    {
+						      "id": "m5",
+						      "date": "2026-11-29T14:00Z",
+						      "status": { "type": { "state": "post" } },
+						      "competitions": [{ "competitors": [
+						        { "homeAway": "away", "score": "0", "form": "DDDWW", "team": { "id": "359" } },
+						        { "homeAway": "home", "score": "0", "team": { "id": "105" } }
+						      ]}]
+						    },
+						    {
+						      "id": "future",
+						      "date": "2026-12-05T14:00Z",
+						      "status": { "type": { "state": "pre" } },
+						      "competitions": [{ "competitors": [
+						        { "homeAway": "home", "score": "0", "team": { "id": "359" } },
+						        { "homeAway": "away", "score": "0", "team": { "id": "106" } }
+						      ]}]
+						    }
+						  ]
+						}
+						""", MediaType.APPLICATION_JSON));
+
+		// Second standings fetch uses TTL cache and does NOT call seasonal scoreboard again
+		standingsServer.expect(requestTo("https://site.api.espn.com/apis/v2/sports/soccer/eng.1/standings"))
+				.andRespond(withSuccess(standingsJson, MediaType.APPLICATION_JSON));
+
+		var first = client.fetchStandings("PL");
+		assertThat(first).hasSize(1);
+		// Ignores ESPN mixed-competition "DDDWW" and computes exact league matches: W, W, W, D, D
+		assertThat(first.getFirst().form()).isEqualTo("W,W,W,D,D");
+		assertThat(first.getFirst().zoneCode()).isEqualTo(StandingZone.PRIMARY_QUALIFICATION);
+
+		var second = client.fetchStandings("PL");
+		assertThat(second).hasSize(1);
+		assertThat(second.getFirst().form()).isEqualTo("W,W,W,D,D");
 
 		siteServer.verify();
 		standingsServer.verify();

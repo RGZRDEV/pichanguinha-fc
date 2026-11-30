@@ -15,10 +15,17 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -55,16 +62,21 @@ public class EspnFootballClient implements FootballDataProvider {
 	);
 
 	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
-	private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
+	private static final Duration READ_TIMEOUT = Duration.ofSeconds(15);
+	private static final Duration SEASON_FORM_CACHE_TTL = Duration.ofMinutes(10);
 
 	private final RestClient siteClient;
 	private final RestClient standingsClient;
+	private final boolean seasonFormFallbackEnabled;
+	private final Map<String, Map<String, String>> latestTeamFormByLeague = new ConcurrentHashMap<>();
+	private final Map<String, Instant> lastSeasonFormFetchByLeague = new ConcurrentHashMap<>();
 
 	@Autowired
 	public EspnFootballClient() {
 		this(
 				buildClient("https://site.api.espn.com/apis/site/v2/sports/soccer"),
-				buildClient("https://site.api.espn.com/apis/v2/sports/soccer")
+				buildClient("https://site.api.espn.com/apis/v2/sports/soccer"),
+				true
 		);
 	}
 
@@ -82,8 +94,13 @@ public class EspnFootballClient implements FootballDataProvider {
 	}
 
 	EspnFootballClient(RestClient siteClient, RestClient standingsClient) {
+		this(siteClient, standingsClient, false);
+	}
+
+	EspnFootballClient(RestClient siteClient, RestClient standingsClient, boolean seasonFormFallbackEnabled) {
 		this.siteClient = siteClient;
 		this.standingsClient = standingsClient;
+		this.seasonFormFallbackEnabled = seasonFormFallbackEnabled;
 	}
 
 	@Override
@@ -187,29 +204,42 @@ public class EspnFootballClient implements FootballDataProvider {
 			return List.of();
 		}
 
-		// Deduplicate teams by externalId across groups (e.g., Copa Libertadores Group A..H)
-		Map<String, ExternalStanding> byTeamId = new LinkedHashMap<>();
-		int fallbackPosition = 1;
+		boolean multiGroup = payload.children().size() > 1;
+		if (seasonFormFallbackEnabled && shouldRefreshSeasonForms(spec.code())) {
+			refreshLeagueOnlySeasonForms(spec);
+		}
+		Map<String, String> cachedForms = latestTeamFormByLeague.getOrDefault(spec.code(), Map.of());
+		Set<String> seenTeamIds = new HashSet<>();
+		List<ExternalStanding> allStandings = new ArrayList<>();
+		int groupIndex = 0;
 
 		for (EspnStandingChild child : payload.children()) {
-			if (child.standings() == null || child.standings().entries() == null) {
+			if (child.standings() == null || child.standings().entries() == null || child.standings().entries().isEmpty()) {
 				continue;
 			}
+			String groupName = multiGroup
+					? StandingZoneResolver.formatGroupName(spec.code(), child.name(), child.abbreviation())
+					: null;
+			int groupOrder = multiGroup ? groupIndex : 0;
+			groupIndex++;
+
+			int groupSize = child.standings().entries().size();
+			List<ExternalStanding> groupRows = new ArrayList<>(groupSize);
+			int fallbackRank = 1;
+
 			for (EspnStandingEntry entry : child.standings().entries()) {
 				if (entry.team() == null || entry.team().id() == null) {
 					continue;
 				}
-				if (byTeamId.containsKey(entry.team().id())) {
+				if (!seenTeamIds.add(entry.team().id())) {
 					continue;
 				}
 				Map<String, EspnStat> statMap = indexStats(entry.stats());
-				int rank = statInt(statMap, "rank", fallbackPosition);
-				// For multi-group tournaments, keep global sequential order if rank repeats per group
-				int effectivePosition = payload.children().size() > 1 ? fallbackPosition : rank;
-				fallbackPosition++;
+				int rank = statInt(statMap, "rank", fallbackRank);
+				fallbackRank++;
 
 				String logo = (entry.team().logos() != null && !entry.team().logos().isEmpty())
-						? entry.team().logos().getFirst().href()
+						? truncate(entry.team().logos().getFirst().href(), 512)
 						: null;
 				ExternalTeam team = new ExternalTeam(
 						entry.team().id(),
@@ -218,15 +248,16 @@ public class EspnFootballClient implements FootballDataProvider {
 						truncate(entry.team().abbreviation(), 10),
 						logo
 				);
-				String form = truncate(
-						child.name() != null && payload.children().size() > 1
-								? child.abbreviation()
-								: statDisplay(statMap, "overall", null),
-						32
+				String form = cachedForms.get(team.externalId());
+				String noteDescription = entry.note() != null ? entry.note().description() : null;
+				StandingZoneResolver.ResolvedZone zone = StandingZoneResolver.resolve(
+						spec.code(), rank, groupSize, noteDescription
 				);
 
-				byTeamId.put(team.externalId(), new ExternalStanding(
-						effectivePosition,
+				groupRows.add(new ExternalStanding(
+						rank,
+						groupName,
+						groupOrder,
 						team,
 						statInt(statMap, "gamesPlayed", 0),
 						statInt(statMap, "wins", 0),
@@ -236,12 +267,132 @@ public class EspnFootballClient implements FootballDataProvider {
 						statInt(statMap, "pointsFor", 0),
 						statInt(statMap, "pointsAgainst", 0),
 						statInt(statMap, "pointDifferential", 0),
-						form
+						form,
+						zone.zoneCode(),
+						zone.zoneLabel()
 				));
+			}
+
+			groupRows.sort(Comparator.comparingInt(ExternalStanding::position)
+					.thenComparing(Comparator.comparingInt(ExternalStanding::points).reversed())
+					.thenComparing(Comparator.comparingInt(ExternalStanding::goalDifference).reversed())
+					.thenComparing(Comparator.comparingInt(ExternalStanding::goalsFor).reversed()));
+			allStandings.addAll(groupRows);
+		}
+
+		return allStandings;
+	}
+
+	private boolean shouldRefreshSeasonForms(String competitionCode) {
+		Instant lastFetch = lastSeasonFormFetchByLeague.get(competitionCode);
+		return lastFetch == null || Duration.between(lastFetch, Instant.now()).compareTo(SEASON_FORM_CACHE_TTL) >= 0;
+	}
+
+	private void refreshLeagueOnlySeasonForms(LeagueSpec spec) {
+		lastSeasonFormFetchByLeague.put(spec.code(), Instant.now());
+		int year = LocalDate.now(ZoneOffset.UTC).getYear();
+		try {
+			EspnScoreboardPayload seasonPayload = siteClient.get()
+					.uri("/{slug}/scoreboard?dates={year}&limit=500", spec.slug(), year)
+					.retrieve()
+					.body(EspnScoreboardPayload.class);
+			Map<String, String> computed = computeLeagueOnlyForms(seasonPayload);
+			if (!computed.isEmpty()) {
+				latestTeamFormByLeague.put(spec.code(), computed);
+				log.debug("Computed pure league-only forms for {} ({} teams, year={})",
+						spec.code(), computed.size(), year);
+			}
+		} catch (RestClientException ex) {
+			log.warn("ESPN seasonal form computation failed for {}: {}", spec.code(), ex.getMessage());
+		}
+	}
+
+	/**
+	 * Calcula la racha real de los últimos 5 partidos EXCLUSIVAMENTE de esta liga a partir
+	 * de los encuentros finalizados ("post") de la temporada activa ordenados cronológicamente.
+	 * Esto evita la contaminación de ESPN competitor.form (que mezcla copas y torneos internacionales).
+	 */
+	private Map<String, String> computeLeagueOnlyForms(EspnScoreboardPayload payload) {
+		if (payload == null || payload.events() == null || payload.events().isEmpty()) {
+			return Map.of();
+		}
+
+		Instant seasonStart = null;
+		if (payload.leagues() != null && !payload.leagues().isEmpty()) {
+			EspnSeason season = payload.leagues().getFirst().season();
+			if (season != null && season.startDate() != null && !season.startDate().isBlank()) {
+				seasonStart = parseInstantOrNull(season.startDate());
 			}
 		}
 
-		return new ArrayList<>(byTeamId.values());
+		record TimedEvent(Instant kickoff, EspnEvent event) {}
+		List<TimedEvent> finishedEvents = new ArrayList<>();
+		for (EspnEvent event : payload.events()) {
+			if (event == null || event.status() == null || event.status().type() == null) {
+				continue;
+			}
+			if (!"post".equalsIgnoreCase(event.status().type().state())) {
+				continue;
+			}
+			Instant kickoff = parseInstantOrNull(event.date());
+			if (kickoff == null) {
+				continue;
+			}
+			if (seasonStart != null && kickoff.isBefore(seasonStart)) {
+				continue;
+			}
+			finishedEvents.add(new TimedEvent(kickoff, event));
+		}
+
+		finishedEvents.sort(Comparator.comparing(TimedEvent::kickoff));
+
+		Map<String, Deque<Character>> historyByTeam = new HashMap<>();
+		for (TimedEvent timed : finishedEvents) {
+			EspnEvent event = timed.event();
+			if (event.competitions() == null || event.competitions().isEmpty()) {
+				continue;
+			}
+			List<EspnCompetitor> competitors = event.competitions().getFirst().competitors();
+			if (competitors == null || competitors.size() < 2) {
+				continue;
+			}
+			EspnCompetitor c0 = competitors.get(0);
+			EspnCompetitor c1 = competitors.get(1);
+			if (c0.team() == null || c0.team().id() == null || c1.team() == null || c1.team().id() == null) {
+				continue;
+			}
+			Integer s0 = parseScore(c0.score());
+			Integer s1 = parseScore(c1.score());
+			if (s0 == null || s1 == null) {
+				continue;
+			}
+			char r0 = s0 > s1 ? 'W' : (s0.equals(s1) ? 'D' : 'L');
+			char r1 = s1 > s0 ? 'W' : (s1.equals(s0) ? 'D' : 'L');
+
+			appendResult(historyByTeam, c0.team().id(), r0);
+			appendResult(historyByTeam, c1.team().id(), r1);
+		}
+
+		Map<String, String> forms = new ConcurrentHashMap<>();
+		for (var entry : historyByTeam.entrySet()) {
+			StringBuilder raw = new StringBuilder(entry.getValue().size());
+			for (char ch : entry.getValue()) {
+				raw.append(ch);
+			}
+			String normalized = StandingZoneResolver.normalizeForm(raw.toString());
+			if (normalized != null) {
+				forms.put(entry.getKey(), normalized);
+			}
+		}
+		return forms;
+	}
+
+	private static void appendResult(Map<String, Deque<Character>> historyByTeam, String teamId, char result) {
+		Deque<Character> deque = historyByTeam.computeIfAbsent(teamId, k -> new ArrayDeque<>(5));
+		if (deque.size() == 5) {
+			deque.pollFirst();
+		}
+		deque.addLast(result);
 	}
 
 	private EspnScoreboardPayload fetchScoreboard(String slug, String dates) {
@@ -442,13 +593,6 @@ public class EspnFootballClient implements FootballDataProvider {
 		return parsed != null ? parsed : defaultValue;
 	}
 
-	private static String statDisplay(Map<String, EspnStat> map, String key, String defaultValue) {
-		EspnStat stat = map.get(key);
-		return (stat != null && stat.displayValue() != null && !stat.displayValue().isBlank())
-				? stat.displayValue()
-				: defaultValue;
-	}
-
 	private static Integer parseScore(String raw) {
 		if (raw == null || raw.isBlank()) {
 			return null;
@@ -487,13 +631,18 @@ public class EspnFootballClient implements FootballDataProvider {
 	}
 
 	private static Instant parseInstantOrNow(String iso) {
+		Instant parsed = parseInstantOrNull(iso);
+		return parsed != null ? parsed : Instant.now();
+	}
+
+	private static Instant parseInstantOrNull(String iso) {
 		if (iso == null || iso.isBlank()) {
-			return Instant.now();
+			return null;
 		}
 		try {
 			return OffsetDateTime.parse(iso).toInstant();
 		} catch (Exception ex) {
-			return Instant.now();
+			return null;
 		}
 	}
 
@@ -529,7 +678,7 @@ public class EspnFootballClient implements FootballDataProvider {
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	record EspnCompetitorStat(String name, String abbreviation, String displayValue) {}
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	record EspnCompetitor(String homeAway, String score, EspnTeam team, List<EspnCompetitorStat> statistics) {}
+	record EspnCompetitor(String homeAway, String score, String form, EspnTeam team, List<EspnCompetitorStat> statistics) {}
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	record EspnCompetitionBlock(List<EspnCompetitor> competitors) {}
 	@JsonIgnoreProperties(ignoreUnknown = true)
@@ -540,7 +689,9 @@ public class EspnFootballClient implements FootballDataProvider {
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	record EspnStat(String name, Double value, String displayValue) {}
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	record EspnStandingEntry(EspnTeam team, List<EspnStat> stats) {}
+	record EspnStandingNote(String color, String description, Integer rank) {}
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record EspnStandingEntry(EspnTeam team, List<EspnStat> stats, EspnStandingNote note) {}
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	record EspnStandingsBlock(List<EspnStandingEntry> entries) {}
 	@JsonIgnoreProperties(ignoreUnknown = true)
