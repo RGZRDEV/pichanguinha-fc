@@ -4,25 +4,24 @@
 
 ## Estado Actual
 
-- **Última actualización:** 2026-11-30 (desde Windows)
+- **Última actualización:** 2026-12-02 (desde macOS)
 - **Estado de Git:**
-  - Rama activa: `develop` (sincronizada con `origin/develop`, base `096b0f1` + plan de Auth en `docs/plans/auth-accounts-plan.md`)
-  - Última release estable en `main`: **`v0.4.1`** (`17f9668`)
-  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`
-- **Último hito:** Release **`v0.4.1`** desplegada a `main` (optimizaciones P1 del backend + 30 tests en verde) y **plan de implementación de Auth** documentado en `docs/plans/auth-accounts-plan.md` listo para revisión y aprobación antes de codificar.
+  - Rama activa: `develop` (sincronizada con `origin/develop` y `main`)
+  - Última release estable en `main`: **`v0.4.2`**
+  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`
+- **Último hito:** Release **`v0.4.2`** desplegada a `main` preparando producción en Railway para **`football-data.org` v4** (tras detectar bloqueo `403` de Akamai/ESPN en la IP de Railway), con pacing de cuota gratuita, cambio limpio de proveedor sin duplicados, modo `KICKOFF_WATCH` y telemetría de polling en `/api/v1/health`.
 
 ## Completado Recientemente
 
+- **`v0.4.2` — Hardening de `football-data.org` v4, cambio limpio de proveedor y observabilidad (`fix/football-data-production-polling`):**
+  - `src/main/java/com/rigozdev/pichanguinha_fc/client/FootballDataOrgClient.java`: caché de metadatos de competición (6 h), ventana de partidos `-7d/+14d`, tablas multi-grupo (`Grupo A..H`) y pacing de cuota gratuita (9 req/min).
+  - `Competition.java`, `SyncService.java`, `QueryService.java` y repositorios: adopción limpia de proveedor y aislamiento por proveedor activo para migrar Railway desde `espn-live` a `football-data-org` sin duplicados ni ligas huérfanas.
+  - `AdaptivePollingScheduler.java` + `HealthController.java`: modo `KICKOFF_WATCH` (60s cuando hay partidos arrancando) y objeto `polling` en `GET /api/v1/health`.
+  - `.env.production.example`: plantilla Railway actualizada para `football-data` (`PL,CLI,PD,CL,SA`, `APP_POLLING_LIVE_MS=20000`).
 - **Planificación del módulo de Usuarios y Auth (`docs/plans/auth-accounts-plan.md`):**
   - Diseño integral de Flyway `V3__create_auth_and_favorites.sql`, `BCrypt(12)`, JWT HS256 corto (`15m`) + Refresh Token rotativo (`HttpOnly`) con detección de reuso, roles `USER`/`ADMIN`, perfil, equipos favoritos, sesiones activas, recuperación de contraseña y 2FA TOTP (RFC 6238 + AES-256-GCM).
 - **`v0.4.1` — Optimizaciones P1 de Backend (`fix/backend-p1-optimizations`):**
-  - `src/main/java/com/rigozdev/pichanguinha_fc/service/SyncService.java` + `SyncLogService.java`: HTTP externo fuera de transacciones DB (`TransactionTemplate`) y `SyncLog` en `Propagation.REQUIRES_NEW`.
-  - `FootballDataProvider.java` + `FootballDataOrgClient.java` + `SyncService.java` + `AdaptivePollingScheduler.java`: reconciliación de partidos atascados en `IN_PLAY`/`PAUSED`.
-  - `QueryService.java` + repositorios: carga batch con `@EntityGraph` eliminando N+1 + filtro combinado `status` + `matchday`.
-  - `LiveStreamService.java`: broadcast y heartbeat SSE asíncronos + cierre explícito de emitters fallidos.
-  - 30 tests en verde (`SyncAndQueryOptimizationsTest`, `LiveStreamServiceTest`, `AdaptivePollingSchedulerTest`, `FootballDataOrgClientTest`).
-- **`v0.4.0` — Match Center y Estadísticas de Liga (`feat/match-center-and-stats`):**
-  - `GET /api/v1/matches/{id}/details` (`MatchDetailResponse`) y `GET /api/v1/competitions/{code}/leaders` (`CompetitionLeadersResponse`) con caché TTL en `MatchInsightsService.java`.
+  - HTTP externo fuera de `@Transactional`, `SyncLog` en `REQUIRES_NEW`, reconciliación de partidos en vivo, eliminación de N+1 y SSE asíncrono.
 
 ## En Progreso / Pendientes Priorizados
 
