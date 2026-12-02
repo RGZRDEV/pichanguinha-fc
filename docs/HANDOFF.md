@@ -7,21 +7,20 @@
 - **Última actualización:** 2026-12-02 (desde macOS)
 - **Estado de Git:**
   - Rama activa: `develop` (sincronizada con `origin/develop` y `main`)
-  - Última release estable en `main`: **`v0.4.2`**
-  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`
-- **Último hito:** Release **`v0.4.2`** desplegada a `main` preparando producción en Railway para **`football-data.org` v4** (tras detectar bloqueo `403` de Akamai/ESPN en la IP de Railway), con pacing de cuota gratuita, cambio limpio de proveedor sin duplicados, modo `KICKOFF_WATCH` y telemetría de polling en `/api/v1/health`.
+  - Última release estable en `main`: **`v0.5.0`**
+  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`, `feat/api-football-provider`
+- **Último hito:** Release **`v0.5.0`** desplegada a `main` integrando **API-Football v3 (Plan Pro)** con soporte completo para **9 ligas** (`PL, CLI, CHI, ARG, MLS, PD, CL, SA, BL1`), Centro del Partido completo (estadísticas + xG, eventos/VAR, alineaciones, estadio/árbitro, últimos 5 partidos) y goleadores/asistidores (`38/38` tests en verde y validado en vivo).
 
 ## Completado Recientemente
 
+- **`v0.5.0` — Proveedor oficial `API-Football v3` + Bundesliga (`feat/api-football-provider`):**
+  - `src/main/java/com/rigozdev/pichanguinha_fc/client/ApiFootballClient.java` + `ProviderRegistry.java` + `AppProperties.java`: adaptador oficial completo para `api-sports.io` (`7,500 req/día`), live feed en 1 llamada (`/fixtures?live=all`), tablas multi-grupo con inversión de racha y zonas, Match Center completo (`/fixtures?id={id}`) y líderes (`/players/topscorers`, `/players/topassists`).
+  - `src/test/java/com/rigozdev/pichanguinha_fc/client/ApiFootballClientTest.java`: cobertura unitaria de ligas, live, standings multi-grupo, Match Center y manejo de errores HTTP 200.
+  - `.env.production.example` y `application.properties`: defaults actualizados a 9 ligas (`PL,CLI,CHI,ARG,MLS,PD,CL,SA,BL1`) y `APP_PROVIDER_MODE=api-football`.
 - **`v0.4.2` — Hardening de `football-data.org` v4, cambio limpio de proveedor y observabilidad (`fix/football-data-production-polling`):**
-  - `src/main/java/com/rigozdev/pichanguinha_fc/client/FootballDataOrgClient.java`: caché de metadatos de competición (6 h), ventana de partidos `-7d/+14d`, tablas multi-grupo (`Grupo A..H`) y pacing de cuota gratuita (9 req/min).
-  - `Competition.java`, `SyncService.java`, `QueryService.java` y repositorios: adopción limpia de proveedor y aislamiento por proveedor activo para migrar Railway desde `espn-live` a `football-data-org` sin duplicados ni ligas huérfanas.
-  - `AdaptivePollingScheduler.java` + `HealthController.java`: modo `KICKOFF_WATCH` (60s cuando hay partidos arrancando) y objeto `polling` en `GET /api/v1/health`.
-  - `.env.production.example`: plantilla Railway actualizada para `football-data` (`PL,CLI,PD,CL,SA`, `APP_POLLING_LIVE_MS=20000`).
+  - Pacing de cuota gratuita, adopción limpia de proveedor sin duplicados, modo `KICKOFF_WATCH` y telemetría `polling` en `/api/v1/health`.
 - **Planificación del módulo de Usuarios y Auth (`docs/plans/auth-accounts-plan.md`):**
-  - Diseño integral de Flyway `V3__create_auth_and_favorites.sql`, `BCrypt(12)`, JWT HS256 corto (`15m`) + Refresh Token rotativo (`HttpOnly`) con detección de reuso, roles `USER`/`ADMIN`, perfil, equipos favoritos, sesiones activas, recuperación de contraseña y 2FA TOTP (RFC 6238 + AES-256-GCM).
-- **`v0.4.1` — Optimizaciones P1 de Backend (`fix/backend-p1-optimizations`):**
-  - HTTP externo fuera de `@Transactional`, `SyncLog` en `REQUIRES_NEW`, reconciliación de partidos en vivo, eliminación de N+1 y SSE asíncrono.
+  - Diseño integral de Flyway `V3__create_auth_and_favorites.sql`, `BCrypt(12)`, JWT + Refresh `HttpOnly`, roles `USER`/`ADMIN`, perfil, favoritos, recovery y 2FA TOTP.
 
 ## En Progreso / Pendientes Priorizados
 
