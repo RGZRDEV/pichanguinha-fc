@@ -1,5 +1,6 @@
 package com.rigozdev.pichanguinha_fc.service;
 
+import com.rigozdev.pichanguinha_fc.client.ProviderRegistry;
 import com.rigozdev.pichanguinha_fc.dto.CompetitionResponse;
 import com.rigozdev.pichanguinha_fc.dto.MatchResponse;
 import com.rigozdev.pichanguinha_fc.dto.StandingResponse;
@@ -27,6 +28,7 @@ public class QueryService {
 
 	private static final List<MatchStatus> LIVE_STATUSES = List.of(MatchStatus.IN_PLAY, MatchStatus.PAUSED);
 
+	private final ProviderRegistry providerRegistry;
 	private final CompetitionRepository competitionRepository;
 	private final SeasonRepository seasonRepository;
 	private final MatchRepository matchRepository;
@@ -35,6 +37,7 @@ public class QueryService {
 	private final DtoMapper dtoMapper;
 
 	public QueryService(
+			ProviderRegistry providerRegistry,
 			CompetitionRepository competitionRepository,
 			SeasonRepository seasonRepository,
 			MatchRepository matchRepository,
@@ -42,6 +45,7 @@ public class QueryService {
 			StandingRepository standingRepository,
 			DtoMapper dtoMapper
 	) {
+		this.providerRegistry = providerRegistry;
 		this.competitionRepository = competitionRepository;
 		this.seasonRepository = seasonRepository;
 		this.matchRepository = matchRepository;
@@ -51,13 +55,15 @@ public class QueryService {
 	}
 
 	public List<CompetitionResponse> getCompetitions() {
-		List<Competition> competitions = competitionRepository.findAllByOrderByNameAsc();
+		String activeProvider = activeProviderName();
+		List<Competition> competitions = competitionRepository.findByProviderOrderByNameAsc(activeProvider);
 		if (competitions.isEmpty()) {
 			return List.of();
 		}
 		List<Long> competitionIds = competitions.stream().map(Competition::getId).toList();
 		Map<Long, Season> currentSeasonByCompId = new HashMap<>();
-		for (Season season : seasonRepository.findByCompetitionIdInAndCurrentTrueOrderByStartDateDesc(competitionIds)) {
+		for (Season season : seasonRepository.findByCompetitionIdInAndProviderAndCurrentTrueOrderByStartDateDesc(
+				competitionIds, activeProvider)) {
 			currentSeasonByCompId.putIfAbsent(season.getCompetition().getId(), season);
 		}
 		return competitions.stream()
@@ -68,24 +74,30 @@ public class QueryService {
 	public List<MatchResponse> getMatchesByCompetition(String code, MatchStatus status, Integer matchday) {
 		Competition comp = competitionRepository.findByCodeIgnoreCase(code)
 				.orElseThrow(() -> new ResourceNotFoundException("Competition not found: " + code));
+		String provider = comp.getProvider();
 
 		List<Match> matches;
 		if (status != null && matchday != null) {
-			matches = matchRepository.findByCompetitionCodeIgnoreCaseAndStatusAndMatchdayOrderByUtcDateAsc(
-					comp.getCode(), status, matchday);
+			matches = matchRepository.findByProviderAndCompetitionCodeIgnoreCaseAndStatusAndMatchdayOrderByUtcDateAsc(
+					provider, comp.getCode(), status, matchday);
 		} else if (status != null) {
-			matches = matchRepository.findByCompetitionCodeIgnoreCaseAndStatusOrderByUtcDateAsc(comp.getCode(), status);
+			matches = matchRepository.findByProviderAndCompetitionCodeIgnoreCaseAndStatusOrderByUtcDateAsc(
+					provider, comp.getCode(), status);
 		} else if (matchday != null) {
-			matches = matchRepository.findByCompetitionCodeIgnoreCaseAndMatchdayOrderByUtcDateAsc(comp.getCode(), matchday);
+			matches = matchRepository.findByProviderAndCompetitionCodeIgnoreCaseAndMatchdayOrderByUtcDateAsc(
+					provider, comp.getCode(), matchday);
 		} else {
-			matches = matchRepository.findByCompetitionCodeIgnoreCaseOrderByUtcDateAsc(comp.getCode());
+			matches = matchRepository.findByProviderAndCompetitionCodeIgnoreCaseOrderByUtcDateAsc(
+					provider, comp.getCode());
 		}
 
 		return mapMatchesWithStatistics(matches);
 	}
 
 	public List<MatchResponse> getLiveMatches() {
-		return mapMatchesWithStatistics(matchRepository.findByStatusInOrderByUtcDateAsc(LIVE_STATUSES));
+		return mapMatchesWithStatistics(
+				matchRepository.findByProviderAndStatusInOrderByUtcDateAsc(activeProviderName(), LIVE_STATUSES)
+		);
 	}
 
 	private List<MatchResponse> mapMatchesWithStatistics(List<Match> matches) {
@@ -110,7 +122,7 @@ public class QueryService {
 		Competition comp = competitionRepository.findByCodeIgnoreCase(code)
 				.orElseThrow(() -> new ResourceNotFoundException("Competition not found: " + code));
 		Season season = seasonRepository
-				.findFirstByCompetitionIdAndCurrentTrueOrderByStartDateDesc(comp.getId())
+				.findFirstByCompetitionIdAndProviderAndCurrentTrueOrderByStartDateDesc(comp.getId(), comp.getProvider())
 				.orElseThrow(() -> new ResourceNotFoundException("No active season found for competition: " + code));
 
 		return standingRepository.findBySeasonIdOrderByGroupOrderAscPositionAsc(season.getId()).stream()
@@ -119,6 +131,10 @@ public class QueryService {
 	}
 
 	public long countLiveMatches() {
-		return matchRepository.countByStatusIn(LIVE_STATUSES);
+		return matchRepository.countByProviderAndStatusIn(activeProviderName(), LIVE_STATUSES);
+	}
+
+	private String activeProviderName() {
+		return providerRegistry.activeProvider().providerName();
 	}
 }

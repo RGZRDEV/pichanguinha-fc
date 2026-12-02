@@ -1,6 +1,7 @@
 package com.rigozdev.pichanguinha_fc.controller;
 
 import com.rigozdev.pichanguinha_fc.client.ProviderRegistry;
+import com.rigozdev.pichanguinha_fc.service.AdaptivePollingScheduler;
 import com.rigozdev.pichanguinha_fc.service.LiveStreamService;
 import com.rigozdev.pichanguinha_fc.service.QueryService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,17 +24,20 @@ public class HealthController {
 	private final ProviderRegistry providerRegistry;
 	private final QueryService queryService;
 	private final LiveStreamService liveStreamService;
+	private final AdaptivePollingScheduler pollingScheduler;
 	private final String appVersion;
 
 	public HealthController(
 			ProviderRegistry providerRegistry,
 			QueryService queryService,
 			LiveStreamService liveStreamService,
+			AdaptivePollingScheduler pollingScheduler,
 			ObjectProvider<BuildProperties> buildPropertiesProvider
 	) {
 		this.providerRegistry = providerRegistry;
 		this.queryService = queryService;
 		this.liveStreamService = liveStreamService;
+		this.pollingScheduler = pollingScheduler;
 		BuildProperties props = buildPropertiesProvider.getIfAvailable();
 		this.appVersion = (props != null && props.getVersion() != null) ? props.getVersion() : "dev";
 	}
@@ -41,7 +45,7 @@ public class HealthController {
 	@GetMapping
 	@Operation(
 			summary = "Consultar estado de salud del backend",
-			description = "Retorna el estado operativo del servicio, versión de build desplegada, proveedor activo, cantidad de partidos en vivo y clientes SSE conectados."
+			description = "Retorna el estado operativo del servicio, versión de build desplegada, proveedor activo, cantidad de partidos en vivo, telemetría del polling y clientes SSE conectados."
 	)
 	@ApiResponse(responseCode = "200", description = "Servicio operativo")
 	public Map<String, Object> health() {
@@ -52,6 +56,7 @@ public class HealthController {
 		body.put("simulatedMode", providerRegistry.isSimulatedMode());
 		body.put("liveMatches", queryService.countLiveMatches());
 		body.put("sseClients", liveStreamService.activeConnections());
+		body.put("polling", pollingScheduler.getStatus());
 		body.put("timestamp", Instant.now());
 		return body;
 	}

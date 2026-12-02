@@ -70,6 +70,8 @@ class SyncAndQueryOptimizationsTest {
 	private PlatformTransactionManager transactionManager;
 	@Autowired
 	private QueryService queryService;
+	@Autowired
+	private ProviderRegistry providerRegistry;
 
 	private SyncService buildSyncServiceWith(FootballDataProvider provider) {
 		ProviderRegistry registry = mock(ProviderRegistry.class);
@@ -172,7 +174,7 @@ class SyncAndQueryOptimizationsTest {
 
 	@Test
 	void queryServiceCombinesStatusAndMatchdayFiltersAndBatchLoadsCompetitions() {
-		String providerName = "query-filter-provider";
+		String providerName = providerRegistry.activeProvider().providerName();
 		Instant now = Instant.now();
 		Competition comp = competitionRepository.save(
 				new Competition(providerName, "qf-comp-1", "QFL", "Query Filter League", "Testland", null, now)
@@ -200,5 +202,48 @@ class SyncAndQueryOptimizationsTest {
 			assertThat(c.code()).isEqualTo("QFL");
 			assertThat(c.currentMatchday()).isEqualTo(5);
 		});
+	}
+
+	@Test
+	void switchingProviderAdoptsCompetitionAndFiltersOutLegacyMatchesAndStandings() {
+		Instant now = Instant.now();
+		Competition legacyComp = competitionRepository.save(
+				new Competition("espn-live", "espn-sw-1", "SWP", "Old ESPN League", "Europe", null, now.minus(1, ChronoUnit.HOURS))
+		);
+		Season legacySeason = seasonRepository.save(
+				new Season(legacyComp, "espn-live", "espn-sw-s1", LocalDate.of(2026, 8, 1), LocalDate.of(2027, 5, 30), 10, true, now.minus(1, ChronoUnit.HOURS))
+		);
+		Team oldHome = teamRepository.save(new Team("espn-live", "espn-sw-t1", "Old Home", "OldH", "OHM", null, now));
+		Team oldAway = teamRepository.save(new Team("espn-live", "espn-sw-t2", "Old Away", "OldA", "OAW", null, now));
+		matchRepository.save(new Match(
+				"espn-live", "espn-sw-m1", legacyComp, legacySeason, oldHome, oldAway,
+				10, MatchStatus.TIMED, null, null, null, null, null, now.plus(2, ChronoUnit.HOURS), now
+		));
+
+		FootballDataProvider newProvider = mock(FootballDataProvider.class);
+		when(newProvider.providerName()).thenReturn("football-data-org");
+		ExternalSeason extSeason = new ExternalSeason("fd-sw-s1", LocalDate.of(2026, 8, 1), LocalDate.of(2027, 5, 30), 14);
+		ExternalTeam extHome = new ExternalTeam("fd-sw-t1", "New Home FC", "New Home", "NHM", null);
+		ExternalTeam extAway = new ExternalTeam("fd-sw-t2", "New Away FC", "New Away", "NAW", null);
+		when(newProvider.fetchCompetition("SWP")).thenReturn(
+				new ExternalCompetition("2099", "SWP", "Official League", "Europe", null, extSeason)
+		);
+		when(newProvider.fetchMatches("SWP")).thenReturn(List.of(new ExternalMatch(
+				"fd-sw-m1", "SWP", extSeason, extHome, extAway,
+				14, MatchStatus.IN_PLAY, 35, 1, 0, 1, 0, now.minus(35, ChronoUnit.MINUTES), List.of()
+		)));
+		when(newProvider.fetchStandings("SWP")).thenReturn(List.of());
+
+		SyncService customSyncService = buildSyncServiceWith(newProvider);
+		customSyncService.syncCompetition("SWP");
+
+		Competition adopted = competitionRepository.findByCodeIgnoreCase("SWP").orElseThrow();
+		assertThat(adopted.getProvider()).isEqualTo("football-data-org");
+		assertThat(adopted.getName()).isEqualTo("Official League");
+
+		var matches = queryService.getMatchesByCompetition("SWP", null, null);
+		assertThat(matches).hasSize(1);
+		assertThat(matches.getFirst().homeTeam().shortName()).isEqualTo("New Home");
+		assertThat(matches.getFirst().status()).isEqualTo(MatchStatus.IN_PLAY);
 	}
 }

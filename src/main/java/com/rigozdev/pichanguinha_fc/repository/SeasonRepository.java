@@ -10,7 +10,14 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface SeasonRepository extends JpaRepository<Season, Long> {
 	Optional<Season> findByProviderAndExternalId(String provider, String externalId);
 	Optional<Season> findFirstByCompetitionIdAndCurrentTrueOrderByStartDateDesc(Long competitionId);
+	Optional<Season> findFirstByCompetitionIdAndProviderAndCurrentTrueOrderByStartDateDesc(Long competitionId, String provider);
 
 	@EntityGraph(attributePaths = {"competition"})
 	List<Season> findByCompetitionIdInAndCurrentTrueOrderByStartDateDesc(Collection<Long> competitionIds);
+
+	@EntityGraph(attributePaths = {"competition"})
+	List<Season> findByCompetitionIdInAndProviderAndCurrentTrueOrderByStartDateDesc(
+			Collection<Long> competitionIds,
+			String provider
+	);
 }
