@@ -87,6 +87,11 @@ public class FootballDataOrgClient implements FootballDataProvider {
 		return PROVIDER_NAME;
 	}
 
+	@Override
+	public boolean standingsIncludeLiveMatches() {
+		return true;
+	}
+
 	public boolean hasApiKey() {
 		return !apiKey.isBlank();
 	}

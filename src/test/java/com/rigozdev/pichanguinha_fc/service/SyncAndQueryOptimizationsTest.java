@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalCompetition;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalMatch;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalSeason;
+import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalStanding;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalTeam;
 import com.rigozdev.pichanguinha_fc.client.FootballDataProvider;
 import com.rigozdev.pichanguinha_fc.client.ProviderRegistry;
@@ -16,6 +17,8 @@ import com.rigozdev.pichanguinha_fc.entity.Competition;
 import com.rigozdev.pichanguinha_fc.entity.Match;
 import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
 import com.rigozdev.pichanguinha_fc.entity.Season;
+import com.rigozdev.pichanguinha_fc.entity.Standing;
+import com.rigozdev.pichanguinha_fc.entity.StandingZone;
 import com.rigozdev.pichanguinha_fc.entity.SyncLog;
 import com.rigozdev.pichanguinha_fc.entity.Team;
 import com.rigozdev.pichanguinha_fc.exception.ExternalProviderException;
@@ -72,8 +75,14 @@ class SyncAndQueryOptimizationsTest {
 	private QueryService queryService;
 	@Autowired
 	private ProviderRegistry providerRegistry;
+	@Autowired
+	private StandingsReconciliationService standingsReconciliationService;
 
 	private SyncService buildSyncServiceWith(FootballDataProvider provider) {
+		return buildSyncServiceWith(provider, eventPublisher);
+	}
+
+	private SyncService buildSyncServiceWith(FootballDataProvider provider, ApplicationEventPublisher publisher) {
 		ProviderRegistry registry = mock(ProviderRegistry.class);
 		when(registry.activeProvider()).thenReturn(provider);
 		return new SyncService(
@@ -87,8 +96,9 @@ class SyncAndQueryOptimizationsTest {
 				standingRepository,
 				syncLogService,
 				dtoMapper,
-				eventPublisher,
-				transactionManager
+				publisher,
+				transactionManager,
+				standingsReconciliationService
 		);
 	}
 
@@ -245,5 +255,104 @@ class SyncAndQueryOptimizationsTest {
 		assertThat(matches).hasSize(1);
 		assertThat(matches.getFirst().homeTeam().shortName()).isEqualTo("New Home");
 		assertThat(matches.getFirst().status()).isEqualTo(MatchStatus.IN_PLAY);
+	}
+
+	@Test
+	void syncLiveMatchesReconcilesLaggingStandingsImmediatelyOnFinishAndClearsWhenProviderCatchesUp() {
+		String providerName = "api-football-lag-test";
+		Instant now = Instant.now();
+
+		Competition comp = competitionRepository.save(
+				new Competition(providerName, "lag-comp-1", "LAG", "Lagging Standings League", "England", null, now)
+		);
+		Season season = seasonRepository.save(
+				new Season(comp, providerName, "lag-season-1", LocalDate.of(2026, 8, 1), LocalDate.of(2027, 5, 30), 13, true, now)
+		);
+		Team city = teamRepository.save(new Team(providerName, "lag-t1", "Manchester City", "Man City", "MCI", null, now));
+		Team rival = teamRepository.save(new Team(providerName, "lag-t2", "Arsenal FC", "Arsenal", "ARS", null, now));
+		Team leeds = teamRepository.save(new Team(providerName, "lag-t3", "Leeds United", "Leeds", "LEE", null, now));
+
+		// Pre-match standings in DB (PJ=12)
+		standingRepository.save(new Standing(season, rival, 1, null, 0, 12, 8, 1, 3, 25, 22, 11, 11, "W,W,D,W,L", StandingZone.PRIMARY_QUALIFICATION, "Champions League", now));
+		standingRepository.save(new Standing(season, city, 2, null, 0, 12, 7, 2, 3, 23, 22, 14, 8, "L,L,L,D,D", StandingZone.PRIMARY_QUALIFICATION, "Champions League", now));
+		standingRepository.save(new Standing(season, leeds, 3, null, 0, 12, 4, 3, 5, 15, 13, 17, -4, "W,D,L,W,L", null, null, now));
+
+		// Live match currently IN_PLAY in DB
+		Match liveMatch = matchRepository.save(new Match(
+				providerName, "lag-m1", comp, season, city, leeds,
+				13, MatchStatus.IN_PLAY, 89, 2, 0, 1, 0,
+				now.minus(105, ChronoUnit.MINUTES), now
+		));
+
+		ExternalSeason extSeason = new ExternalSeason("lag-season-1", LocalDate.of(2026, 8, 1), LocalDate.of(2027, 5, 30), 13);
+		ExternalTeam extCity = new ExternalTeam("lag-t1", "Manchester City", "Man City", "MCI", null);
+		ExternalTeam extRival = new ExternalTeam("lag-t2", "Arsenal FC", "Arsenal", "ARS", null);
+		ExternalTeam extLeeds = new ExternalTeam("lag-t3", "Leeds United", "Leeds", "LEE", null);
+
+		List<ExternalStanding> laggingStandings = List.of(
+				new ExternalStanding(1, null, 0, extRival, 12, 8, 1, 3, 25, 22, 11, 11, "W,W,D,W,L", StandingZone.PRIMARY_QUALIFICATION, "Champions League"),
+				new ExternalStanding(2, null, 0, extCity, 12, 7, 2, 3, 23, 22, 14, 8, "L,L,L,D,D", StandingZone.PRIMARY_QUALIFICATION, "Champions League"),
+				new ExternalStanding(3, null, 0, extLeeds, 12, 4, 3, 5, 15, 13, 17, -4, "W,D,L,W,L", null, null)
+		);
+
+		FootballDataProvider provider = mock(FootballDataProvider.class);
+		when(provider.providerName()).thenReturn(providerName);
+		when(provider.standingsIncludeLiveMatches()).thenReturn(false);
+		when(provider.fetchLiveMatches(appProperties.provider().trackedCompetitions())).thenReturn(List.of());
+		when(provider.fetchMatch("lag-m1")).thenReturn(Optional.of(new ExternalMatch(
+				"lag-m1", "LAG", extSeason, extCity, extLeeds,
+				13, MatchStatus.FINISHED, 90, 2, 0, 1, 0,
+				liveMatch.getUtcDate(), List.of()
+		)));
+		when(provider.fetchStandings("LAG")).thenReturn(laggingStandings);
+
+		java.util.List<Object> publishedEvents = new java.util.ArrayList<>();
+		ApplicationEventPublisher capturingPublisher = publishedEvents::add;
+
+		SyncService customSyncService = buildSyncServiceWith(provider, capturingPublisher);
+		customSyncService.syncLiveMatches();
+
+		// Even though API-Football returned identical raw standings (PJ=12), reconciled standings immediately show Man City #1 with PJ=13, PTS=26!
+		var reconciledTable = queryService.getStandingsByCompetition("LAG");
+		assertThat(reconciledTable).hasSize(3);
+		assertThat(reconciledTable.get(0).team().shortName()).isEqualTo("Man City");
+		assertThat(reconciledTable.get(0).position()).isEqualTo(1);
+		assertThat(reconciledTable.get(0).playedGames()).isEqualTo(13);
+		assertThat(reconciledTable.get(0).points()).isEqualTo(26);
+		assertThat(reconciledTable.get(0).goalDifference()).isEqualTo(10);
+		assertThat(reconciledTable.get(0).form()).isEqualTo("L,L,D,D,W");
+
+		// And StandingsUpdatedEvent was broadcast over SSE with the reconciled table despite 0 raw DB standing changes!
+		var standingsEvents = publishedEvents.stream()
+				.filter(LiveEvents.StandingsUpdatedEvent.class::isInstance)
+				.map(LiveEvents.StandingsUpdatedEvent.class::cast)
+				.toList();
+		assertThat(standingsEvents).hasSize(1);
+		assertThat(standingsEvents.getFirst().standings().getFirst().team().shortName()).isEqualTo("Man City");
+		assertThat(standingsEvents.getFirst().standings().getFirst().points()).isEqualTo(26);
+
+		// Later, API-Football finally catches up with official PJ=13 standings
+		List<ExternalStanding> caughtUpStandings = List.of(
+				new ExternalStanding(1, null, 0, extCity, 13, 8, 2, 3, 26, 24, 14, 10, "L,L,D,D,W", StandingZone.PRIMARY_QUALIFICATION, "Champions League"),
+				new ExternalStanding(2, null, 0, extRival, 12, 8, 1, 3, 25, 22, 11, 11, "W,W,D,W,L", StandingZone.PRIMARY_QUALIFICATION, "Champions League"),
+				new ExternalStanding(3, null, 0, extLeeds, 13, 4, 3, 6, 15, 13, 19, -6, "D,L,W,L,L", null, null)
+		);
+		when(provider.fetchCompetition("LAG")).thenReturn(
+				new ExternalCompetition("lag-comp-1", "LAG", "Lagging Standings League", "England", null, extSeason)
+		);
+		when(provider.fetchMatches("LAG")).thenReturn(List.of(new ExternalMatch(
+				"lag-m1", "LAG", extSeason, extCity, extLeeds,
+				13, MatchStatus.FINISHED, 90, 2, 0, 1, 0,
+				liveMatch.getUtcDate(), List.of()
+		)));
+		when(provider.fetchStandings("LAG")).thenReturn(caughtUpStandings);
+
+		customSyncService.syncCompetition("LAG");
+
+		var finalTable = queryService.getStandingsByCompetition("LAG");
+		assertThat(finalTable.get(0).team().shortName()).isEqualTo("Man City");
+		assertThat(finalTable.get(0).playedGames()).isEqualTo(13);
+		assertThat(finalTable.get(0).points()).isEqualTo(26);
+		assertThat(standingsReconciliationService.hasPendingForSeason(season.getId())).isFalse();
 	}
 }

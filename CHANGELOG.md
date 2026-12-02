@@ -2,6 +2,16 @@
 
 Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
 
+## [0.5.1] - 2026-12-02
+
+### Fixed
+- **Consistencia inmediata de tabla de posiciones tras partidos recién finalizados (`StandingsReconciliationService`):**
+  - Resuelve el desfase en proveedores cuyo endpoint `/standings` actualiza con retardo tras el pitazo final (como `API-Football v3`, que puede tardar 15–60+ min en consolidar resultados y además trunca `update` a fecha sin hora).
+  - Al detectar la transición `IN_PLAY`/`PAUSED` → `FINISHED` (o `SCHEDULED`/`TIMED` → `FINISHED` reciente), guarda la línea base de `playedGames` previa por equipo y reconcilia puntos, PJ, PG/PE/PP, GF/GC/DG, racha (`form`) y reordenamiento por grupo con zonas preservadas mientras el proveedor siga devolviendo `playedGames <= baseline`.
+  - Emite `StandingsUpdatedEvent` por SSE al finalizar el partido incluso cuando `/standings` del proveedor aún devuelve 0 cambios, y re-consulta periódicamente cada 5 min las ligas con partidos pendientes hasta que el proveedor oficial se pone al día (`playedGames > baseline`), descartando automáticamente la reconciliación temporal sin doble conteo.
+  - Nuevo método `FootballDataProvider.standingsIncludeLiveMatches()` (`true` en `FootballDataOrgClient` y `SimulatedLiveProvider`; `false` en `ApiFootballClient` y `EspnFootballClient`).
+  - Cobertura unitaria e integración añadida en `StandingsReconciliationServiceTest` y `SyncAndQueryOptimizationsTest` (`43` tests en verde).
+
 ## [0.5.0] - 2026-12-02
 
 ### Added

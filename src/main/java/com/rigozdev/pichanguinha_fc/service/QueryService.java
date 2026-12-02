@@ -35,6 +35,7 @@ public class QueryService {
 	private final MatchStatisticRepository matchStatisticRepository;
 	private final StandingRepository standingRepository;
 	private final DtoMapper dtoMapper;
+	private final StandingsReconciliationService standingsReconciliationService;
 
 	public QueryService(
 			ProviderRegistry providerRegistry,
@@ -43,7 +44,8 @@ public class QueryService {
 			MatchRepository matchRepository,
 			MatchStatisticRepository matchStatisticRepository,
 			StandingRepository standingRepository,
-			DtoMapper dtoMapper
+			DtoMapper dtoMapper,
+			StandingsReconciliationService standingsReconciliationService
 	) {
 		this.providerRegistry = providerRegistry;
 		this.competitionRepository = competitionRepository;
@@ -52,6 +54,7 @@ public class QueryService {
 		this.matchStatisticRepository = matchStatisticRepository;
 		this.standingRepository = standingRepository;
 		this.dtoMapper = dtoMapper;
+		this.standingsReconciliationService = standingsReconciliationService;
 	}
 
 	public List<CompetitionResponse> getCompetitions() {
@@ -125,9 +128,10 @@ public class QueryService {
 				.findFirstByCompetitionIdAndProviderAndCurrentTrueOrderByStartDateDesc(comp.getId(), comp.getProvider())
 				.orElseThrow(() -> new ResourceNotFoundException("No active season found for competition: " + code));
 
-		return standingRepository.findBySeasonIdOrderByGroupOrderAscPositionAsc(season.getId()).stream()
+		List<StandingResponse> rawTable = standingRepository.findBySeasonIdOrderByGroupOrderAscPositionAsc(season.getId()).stream()
 				.map(dtoMapper::toStanding)
 				.toList();
+		return standingsReconciliationService.reconcile(season.getId(), comp.getCode(), rawTable);
 	}
 
 	public long countLiveMatches() {
