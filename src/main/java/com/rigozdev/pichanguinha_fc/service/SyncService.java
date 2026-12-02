@@ -54,6 +54,8 @@ public class SyncService {
 	private static final Logger log = LoggerFactory.getLogger(SyncService.class);
 	private static final List<MatchStatus> LIVE_STATUSES = List.of(MatchStatus.IN_PLAY, MatchStatus.PAUSED);
 	private static final Duration STALE_LIVE_FALLBACK_AGE = Duration.ofHours(4);
+	private static final Duration RECENT_FINISHED_TRANSITION_WINDOW = Duration.ofHours(4);
+	private static final Duration PENDING_STANDINGS_REFRESH_INTERVAL = Duration.ofMinutes(5);
 
 	private final ProviderRegistry providerRegistry;
 	private final AppProperties appProperties;
@@ -67,6 +69,7 @@ public class SyncService {
 	private final DtoMapper dtoMapper;
 	private final ApplicationEventPublisher eventPublisher;
 	private final TransactionTemplate transactionTemplate;
+	private final StandingsReconciliationService standingsReconciliationService;
 
 	public SyncService(
 			ProviderRegistry providerRegistry,
@@ -80,7 +83,8 @@ public class SyncService {
 			SyncLogService syncLogService,
 			DtoMapper dtoMapper,
 			ApplicationEventPublisher eventPublisher,
-			PlatformTransactionManager transactionManager
+			PlatformTransactionManager transactionManager,
+			StandingsReconciliationService standingsReconciliationService
 	) {
 		this.providerRegistry = providerRegistry;
 		this.appProperties = appProperties;
@@ -94,6 +98,7 @@ public class SyncService {
 		this.dtoMapper = dtoMapper;
 		this.eventPublisher = eventPublisher;
 		this.transactionTemplate = new TransactionTemplate(transactionManager);
+		this.standingsReconciliationService = standingsReconciliationService;
 	}
 
 	@EventListener(ApplicationReadyEvent.class)
@@ -146,12 +151,20 @@ public class SyncService {
 				Season season = upsertSeason(providerName, competition, extComp.currentSeason(), startedAt);
 
 				int matchesChanged = 0;
+				boolean forceStandingsBroadcast = false;
 				for (ExternalMatch extMatch : extMatches) {
-					if (upsertMatchAndNotify(providerName, competition, season, extMatch, startedAt)) {
+					MatchUpsertOutcome outcome = upsertMatchAndNotify(provider, competition, season, extMatch, startedAt);
+					if (outcome.changed()) {
 						matchesChanged++;
 					}
+					if (outcome.reconciliationAffected()) {
+						forceStandingsBroadcast = true;
+					}
 				}
-				int standingsChanged = upsertStandingsAndNotify(providerName, competition, season, extStandings, startedAt);
+				standingsReconciliationService.markCompetitionRefreshed(normalizedCode, startedAt);
+				int standingsChanged = upsertStandingsAndNotify(
+						providerName, competition, season, extStandings, startedAt, forceStandingsBroadcast
+				);
 				return new PersistenceResult(matchesChanged, standingsChanged);
 			});
 
@@ -219,6 +232,7 @@ public class SyncService {
 
 			int matchesChanged = 0;
 			Set<String> touchedCompetitionCodes = new LinkedHashSet<>();
+			Set<String> forceBroadcastCompetitionCodes = new LinkedHashSet<>();
 
 			for (ExternalMatch extMatch : incomingByExternalId.values()) {
 				String compCode = extMatch.competitionCode().trim().toUpperCase();
@@ -230,15 +244,21 @@ public class SyncService {
 					continue;
 				}
 				Season season = upsertSeason(providerName, comp, extMatch.season(), now);
-				if (upsertMatchAndNotify(providerName, comp, season, extMatch, now)) {
+				MatchUpsertOutcome outcome = upsertMatchAndNotify(provider, comp, season, extMatch, now);
+				if (outcome.changed()) {
 					matchesChanged++;
 					touchedCompetitionCodes.add(comp.getCode());
+				}
+				if (outcome.reconciliationAffected()) {
+					touchedCompetitionCodes.add(comp.getCode());
+					forceBroadcastCompetitionCodes.add(comp.getCode());
 				}
 			}
 
 			for (Long staleMatchId : expiredStaleLiveMatchIds) {
 				Match stale = matchRepository.findWithDetailsById(staleMatchId).orElse(null);
 				if (stale != null && LIVE_STATUSES.contains(stale.getStatus())) {
+					MatchStatus previousStatus = stale.getStatus();
 					boolean changed = stale.applyUpdate(
 							stale.getMatchday(),
 							MatchStatus.FINISHED,
@@ -252,6 +272,11 @@ public class SyncService {
 					);
 					if (changed) {
 						matchRepository.save(stale);
+						if (recordFinishedTransitionIfNeeded(
+								provider, stale.getCompetition(), stale.getSeason(), stale, previousStatus, true, now
+						)) {
+							forceBroadcastCompetitionCodes.add(stale.getCompetition().getCode());
+						}
 						List<MatchStatistic> stats = matchStatisticRepository.findByMatchId(stale.getId());
 						eventPublisher.publishEvent(new MatchUpdatedEvent(
 								stale.getCompetition().getCode(),
@@ -263,22 +288,34 @@ public class SyncService {
 				}
 			}
 
-			return new LiveMatchesWriteResult(matchesChanged, touchedCompetitionCodes);
+			return new LiveMatchesWriteResult(matchesChanged, touchedCompetitionCodes, forceBroadcastCompetitionCodes);
 		});
 
 		int matchesChanged = writeResult != null ? writeResult.matchesChanged() : 0;
 		Set<String> touchedCompetitionCodes = writeResult != null ? writeResult.touchedCompetitionCodes() : Set.of();
+		Set<String> forceBroadcastCompetitionCodes = writeResult != null ? writeResult.forceBroadcastCompetitionCodes() : Set.of();
 
-		// 6. Refrescar tablas de posiciones solo para competencias con cambios (HTTP fuera de transacción, upsert dentro).
+		// 6. Refrescar tablas para competencias con cambios o con reconciliaciones pendientes (HTTP fuera de transacción).
+		Set<String> standingsRefreshCodes = new LinkedHashSet<>(touchedCompetitionCodes);
+		standingsRefreshCodes.addAll(
+				standingsReconciliationService.competitionCodesDueForRefresh(now, PENDING_STANDINGS_REFRESH_INTERVAL)
+		);
+
 		int standingsChanged = 0;
-		for (String compCode : touchedCompetitionCodes) {
+		for (String compCode : standingsRefreshCodes) {
+			boolean forceBroadcast = forceBroadcastCompetitionCodes.contains(compCode);
+			standingsReconciliationService.markCompetitionRefreshed(compCode, now);
 			List<ExternalStanding> extStandings;
 			try {
 				extStandings = provider.fetchStandings(compCode);
 			} catch (RuntimeException ex) {
 				log.warn("Standings refresh failed for {} after live update: {}", compCode, ex.getMessage());
-				continue;
+				if (!forceBroadcast) {
+					continue;
+				}
+				extStandings = List.of();
 			}
+			List<ExternalStanding> fetchedStandings = extStandings;
 			Integer updated = transactionTemplate.execute(status -> {
 				Competition comp = competitionRepository.findByCodeIgnoreCase(compCode).orElse(null);
 				if (comp == null) {
@@ -291,7 +328,7 @@ public class SyncService {
 				if (currentSeason == null) {
 					return 0;
 				}
-				return upsertStandingsAndNotify(providerName, comp, currentSeason, extStandings, now);
+				return upsertStandingsAndNotify(providerName, comp, currentSeason, fetchedStandings, now, forceBroadcast);
 			});
 			standingsChanged += (updated != null ? updated : 0);
 		}
@@ -416,22 +453,24 @@ public class SyncService {
 		return teamRepository.save(team);
 	}
 
-	private boolean upsertMatchAndNotify(
-			String provider,
+	private MatchUpsertOutcome upsertMatchAndNotify(
+			FootballDataProvider provider,
 			Competition competition,
 			Season season,
 			ExternalMatch ext,
 			Instant now
 	) {
-		Team homeTeam = upsertTeam(provider, ext.homeTeam(), now);
-		Team awayTeam = upsertTeam(provider, ext.awayTeam(), now);
+		String providerName = provider.providerName();
+		Team homeTeam = upsertTeam(providerName, ext.homeTeam(), now);
+		Team awayTeam = upsertTeam(providerName, ext.awayTeam(), now);
 
-		Match match = matchRepository.findByProviderAndExternalId(provider, ext.externalId()).orElse(null);
+		Match match = matchRepository.findByProviderAndExternalId(providerName, ext.externalId()).orElse(null);
+		MatchStatus previousStatus = match != null ? match.getStatus() : null;
 		boolean changed;
 
 		if (match == null) {
 			match = new Match(
-					provider, ext.externalId(), competition, season, homeTeam, awayTeam,
+					providerName, ext.externalId(), competition, season, homeTeam, awayTeam,
 					ext.matchday(), ext.status(), ext.minute(),
 					ext.homeScore(), ext.awayScore(), ext.halfTimeHomeScore(), ext.halfTimeAwayScore(),
 					ext.utcDate(), now
@@ -446,6 +485,9 @@ public class SyncService {
 		}
 
 		match = matchRepository.save(match);
+		boolean reconciliationAffected = recordFinishedTransitionIfNeeded(
+				provider, competition, season, match, previousStatus, changed, now
+		);
 		List<MatchStatistic> savedStats = upsertMatchStatistics(match, homeTeam, awayTeam, ext.statistics(), now);
 
 		if (changed) {
@@ -454,7 +496,64 @@ public class SyncService {
 					dtoMapper.toMatch(match, savedStats)
 			));
 		}
-		return changed;
+		return new MatchUpsertOutcome(changed, reconciliationAffected);
+	}
+
+	private boolean recordFinishedTransitionIfNeeded(
+			FootballDataProvider provider,
+			Competition competition,
+			Season season,
+			Match match,
+			MatchStatus previousStatus,
+			boolean changed,
+			Instant now
+	) {
+		if (provider.standingsIncludeLiveMatches()) {
+			return false;
+		}
+		if (match.getStatus() != MatchStatus.FINISHED
+				|| match.getHomeScore() == null
+				|| match.getAwayScore() == null) {
+			return false;
+		}
+		if (previousStatus == MatchStatus.FINISHED) {
+			return changed && standingsReconciliationService.updatePendingScoreIfPresent(
+					season.getId(), match.getId(), match.getHomeScore(), match.getAwayScore(), now
+			);
+		}
+
+		boolean transitionedFromLive = previousStatus != null && LIVE_STATUSES.contains(previousStatus);
+		boolean transitionedFromRecentUpcoming = (previousStatus == MatchStatus.SCHEDULED || previousStatus == MatchStatus.TIMED)
+				&& match.getUtcDate() != null
+				&& !match.getUtcDate().isBefore(now.minus(RECENT_FINISHED_TRANSITION_WINDOW))
+				&& !match.getUtcDate().isAfter(now);
+		if (!transitionedFromLive && !transitionedFromRecentUpcoming) {
+			return false;
+		}
+
+		Integer homeBaseline = standingRepository.findBySeasonIdAndTeamId(season.getId(), match.getHomeTeam().getId())
+				.map(Standing::getPlayedGames)
+				.orElse(null);
+		Integer awayBaseline = standingRepository.findBySeasonIdAndTeamId(season.getId(), match.getAwayTeam().getId())
+				.map(Standing::getPlayedGames)
+				.orElse(null);
+		if (homeBaseline == null && awayBaseline == null) {
+			return false;
+		}
+
+		standingsReconciliationService.recordFinishedMatch(
+				season.getId(),
+				competition.getCode(),
+				match.getId(),
+				match.getHomeTeam().getId(),
+				match.getAwayTeam().getId(),
+				match.getHomeScore(),
+				match.getAwayScore(),
+				homeBaseline,
+				awayBaseline,
+				now
+		);
+		return true;
 	}
 
 	private List<MatchStatistic> upsertMatchStatistics(
@@ -496,51 +595,62 @@ public class SyncService {
 			Competition competition,
 			Season season,
 			List<ExternalStanding> extStandings,
-			Instant now
+			Instant now,
+			boolean forceBroadcast
 	) {
-		if (extStandings == null || extStandings.isEmpty()) {
-			return 0;
-		}
 		int changedCount = 0;
-		for (ExternalStanding ext : extStandings) {
-			Team team = upsertTeam(provider, ext.team(), now);
-			Standing standing = standingRepository.findBySeasonIdAndTeamId(season.getId(), team.getId()).orElse(null);
-			String incomingForm = StandingZoneResolver.normalizeForm(ext.form());
-			if (standing == null) {
-				standing = new Standing(
-						season, team, ext.position(), ext.groupName(), ext.groupOrder(),
-						ext.playedGames(), ext.won(), ext.draw(), ext.lost(),
-						ext.points(), ext.goalsFor(), ext.goalsAgainst(), ext.goalDifference(),
-						incomingForm, ext.zoneCode(), ext.zoneLabel(), now
-				);
-				changedCount++;
-			} else {
-				String effectiveForm = incomingForm != null
-						? incomingForm
-						: StandingZoneResolver.normalizeForm(standing.getForm());
-				if (standing.applyUpdate(
-						ext.position(), ext.groupName(), ext.groupOrder(),
-						ext.playedGames(), ext.won(), ext.draw(), ext.lost(),
-						ext.points(), ext.goalsFor(), ext.goalsAgainst(), ext.goalDifference(),
-						effectiveForm, ext.zoneCode(), ext.zoneLabel(), now
-				)) {
+		if (extStandings != null && !extStandings.isEmpty()) {
+			for (ExternalStanding ext : extStandings) {
+				Team team = upsertTeam(provider, ext.team(), now);
+				Standing standing = standingRepository.findBySeasonIdAndTeamId(season.getId(), team.getId()).orElse(null);
+				String incomingForm = StandingZoneResolver.normalizeForm(ext.form());
+				if (standing == null) {
+					standing = new Standing(
+							season, team, ext.position(), ext.groupName(), ext.groupOrder(),
+							ext.playedGames(), ext.won(), ext.draw(), ext.lost(),
+							ext.points(), ext.goalsFor(), ext.goalsAgainst(), ext.goalDifference(),
+							incomingForm, ext.zoneCode(), ext.zoneLabel(), now
+					);
 					changedCount++;
+				} else {
+					String effectiveForm = incomingForm != null
+							? incomingForm
+							: StandingZoneResolver.normalizeForm(standing.getForm());
+					if (standing.applyUpdate(
+							ext.position(), ext.groupName(), ext.groupOrder(),
+							ext.playedGames(), ext.won(), ext.draw(), ext.lost(),
+							ext.points(), ext.goalsFor(), ext.goalsAgainst(), ext.goalDifference(),
+							effectiveForm, ext.zoneCode(), ext.zoneLabel(), now
+					)) {
+						changedCount++;
+					}
 				}
+				standingRepository.save(standing);
 			}
-			standingRepository.save(standing);
 		}
 
-		if (changedCount > 0) {
-			List<StandingResponse> table = standingRepository.findBySeasonIdOrderByGroupOrderAscPositionAsc(season.getId())
+		if (changedCount > 0 || forceBroadcast) {
+			List<StandingResponse> rawTable = standingRepository.findBySeasonIdOrderByGroupOrderAscPositionAsc(season.getId())
 					.stream()
 					.map(dtoMapper::toStanding)
 					.toList();
-			eventPublisher.publishEvent(new StandingsUpdatedEvent(competition.getCode(), table));
+			if (!rawTable.isEmpty()) {
+				List<StandingResponse> reconciled = standingsReconciliationService.reconcile(
+						season.getId(), competition.getCode(), rawTable
+				);
+				eventPublisher.publishEvent(new StandingsUpdatedEvent(competition.getCode(), reconciled));
+			}
 		}
 		return changedCount;
 	}
 
 	private record PersistenceResult(int matchesChanged, int standingsChanged) {}
 
-	private record LiveMatchesWriteResult(int matchesChanged, Set<String> touchedCompetitionCodes) {}
+	private record MatchUpsertOutcome(boolean changed, boolean reconciliationAffected) {}
+
+	private record LiveMatchesWriteResult(
+			int matchesChanged,
+			Set<String> touchedCompetitionCodes,
+			Set<String> forceBroadcastCompetitionCodes
+	) {}
 }

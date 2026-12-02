@@ -16,6 +16,16 @@ public interface FootballDataProvider {
 
 	String providerName();
 
+	/**
+	 * Indica si el endpoint `/standings` del proveedor ya incorpora resultados provisionales
+	 * de partidos en curso (`IN_PLAY`/`PAUSED`), como `football-data.org`.
+	 * Proveedores como `api-football` y `espn` devuelven tablas pre-partido y pueden tardar
+	 * minutos en consolidar partidos recién finalizados.
+	 */
+	default boolean standingsIncludeLiveMatches() {
+		return false;
+	}
+
 	ExternalCompetition fetchCompetition(String competitionCode);
 
 	List<ExternalMatch> fetchMatches(String competitionCode);
