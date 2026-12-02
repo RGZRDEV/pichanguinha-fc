@@ -23,9 +23,15 @@ public record AppProperties(
 			String mode,
 			List<String> trackedCompetitions,
 			FootballData footballData,
+			ApiFootball apiFootball,
 			Polling polling
 	) {
 		public record FootballData(
+				String baseUrl,
+				String apiKey
+		) {}
+
+		public record ApiFootball(
 				String baseUrl,
 				String apiKey
 		) {}
