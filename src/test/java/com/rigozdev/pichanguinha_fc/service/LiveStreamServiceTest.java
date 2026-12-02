@@ -25,6 +25,7 @@ class LiveStreamServiceTest {
 						new AppProperties.Security.RateLimit(120, maxSsePerIp)),
 				new AppProperties.Provider("simulated", List.of("PL"),
 						new AppProperties.Provider.FootballData("https://example.test", ""),
+						new AppProperties.Provider.ApiFootball("https://v3.football.api-sports.io", ""),
 						new AppProperties.Provider.Polling(false, 15_000, 900_000))
 		);
 	}

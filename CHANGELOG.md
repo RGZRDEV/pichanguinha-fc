@@ -2,6 +2,22 @@
 
 Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
 
+## [0.5.0] - 2026-12-02
+
+### Added
+- **Nuevo proveedor oficial `ApiFootballClient` (`APP_PROVIDER_MODE=api-football`, API-Football v3 / `api-sports.io`):**
+  - Soporte para **9 competiciones** incluyendo **Bundesliga (`BL1`)**: `PL`, `CLI`, `CHI`, `ARG`, `MLS`, `PD`, `CL`, `SA`, `BL1`.
+  - Marcadores en vivo consolidados en **1 solo request** (`GET /fixtures?live=all`) filtrando en memoria por las ligas rastreadas.
+  - **Centro del Partido completo (`GET /fixtures?id={id}`):** ficha de estadio y árbitro, 4 categorías de estadísticas (incluyendo **Goles esperados `xG`**, posesión, remates, pases, atajadas y disciplina), cronología de eventos (`GOAL`, `PENALTY_GOAL`, `OWN_GOAL`, `YELLOW_CARD`, `SECOND_YELLOW`, `RED_CARD`, `SUBSTITUTION`, `VAR`), alineaciones con formación táctica y marcas `subbedIn`/`subbedOut`, y previa de últimos 5 partidos (`GET /fixtures?team={id}&last=5`).
+  - **Tablas multi-grupo/conferencia** (`/standings`) con inversión automática de `form` (antiguo → reciente) y zonas oficiales desde `description` vía `StandingZoneResolver`.
+  - **Líderes de liga** (`GET /players/topscorers` y `GET /players/topassists`, caché 30 min en `MatchInsightsService`).
+  - Detección automática de cabeceras directas (`x-apisports-key`) y RapidAPI, validación de payloads HTTP 200 con bloque `errors` y monitoreo del header `x-ratelimit-requests-remaining`.
+  - Suite unitaria completa en `ApiFootballClientTest` (`38` tests totales en verde).
+
+### Changed
+- `APP_TRACKED_COMPETITIONS` por defecto actualizado a `PL,CLI,CHI,ARG,MLS,PD,CL,SA,BL1` en `application.properties`, `.env.example` y `.env.production.example`.
+- `MatchInsightsService`: TTL de líderes aumentado a 30 min para optimizar cuota diaria.
+
 ## [0.4.2] - 2026-12-02
 
 ### Added
