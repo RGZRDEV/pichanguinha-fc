@@ -105,7 +105,8 @@ public class SyncService {
 		if (codes == null || codes.isEmpty()) {
 			return;
 		}
-		Set<String> existingCodes = competitionRepository.findAll().stream()
+		String activeProvider = providerRegistry.activeProvider().providerName();
+		Set<String> existingCodes = competitionRepository.findByProviderOrderByNameAsc(activeProvider).stream()
 				.map(c -> c.getCode().toUpperCase())
 				.collect(Collectors.toSet());
 		List<String> missingCodes = codes.stream()
@@ -117,7 +118,7 @@ public class SyncService {
 			return;
 		}
 		log.info("Bootstrapping missing competitions {} from provider '{}'",
-				missingCodes, providerRegistry.activeProvider().providerName());
+				missingCodes, activeProvider);
 		for (String code : missingCodes) {
 			try {
 				syncCompetition(code);
@@ -284,7 +285,8 @@ public class SyncService {
 					return 0;
 				}
 				Season currentSeason = seasonRepository
-						.findFirstByCompetitionIdAndCurrentTrueOrderByStartDateDesc(comp.getId())
+						.findFirstByCompetitionIdAndProviderAndCurrentTrueOrderByStartDateDesc(comp.getId(), providerName)
+						.or(() -> seasonRepository.findFirstByCompetitionIdAndCurrentTrueOrderByStartDateDesc(comp.getId()))
 						.orElse(null);
 				if (currentSeason == null) {
 					return 0;
@@ -386,6 +388,8 @@ public class SyncService {
 
 		if (comp == null) {
 			comp = new Competition(provider, ext.externalId(), ext.code().toUpperCase(), ext.name(), ext.areaName(), ext.emblemUrl(), now);
+		} else if (!provider.equals(comp.getProvider()) || !ext.externalId().equals(comp.getExternalId())) {
+			comp.adoptProvider(provider, ext.externalId(), ext.name(), ext.areaName(), ext.emblemUrl(), now);
 		} else {
 			comp.updateDetails(ext.name(), ext.areaName(), ext.emblemUrl(), now);
 		}

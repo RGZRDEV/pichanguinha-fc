@@ -2,6 +2,7 @@ package com.rigozdev.pichanguinha_fc.repository;
 
 import com.rigozdev.pichanguinha_fc.entity.Match;
 import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -16,13 +17,38 @@ public interface MatchRepository extends JpaRepository<Match, Long> {
 	List<Match> findByCompetitionCodeIgnoreCaseOrderByUtcDateAsc(String competitionCode);
 
 	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	List<Match> findByProviderAndCompetitionCodeIgnoreCaseOrderByUtcDateAsc(String provider, String competitionCode);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
 	List<Match> findByCompetitionCodeIgnoreCaseAndStatusOrderByUtcDateAsc(String competitionCode, MatchStatus status);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	List<Match> findByProviderAndCompetitionCodeIgnoreCaseAndStatusOrderByUtcDateAsc(
+			String provider,
+			String competitionCode,
+			MatchStatus status
+	);
 
 	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
 	List<Match> findByCompetitionCodeIgnoreCaseAndMatchdayOrderByUtcDateAsc(String competitionCode, Integer matchday);
 
 	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	List<Match> findByProviderAndCompetitionCodeIgnoreCaseAndMatchdayOrderByUtcDateAsc(
+			String provider,
+			String competitionCode,
+			Integer matchday
+	);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
 	List<Match> findByCompetitionCodeIgnoreCaseAndStatusAndMatchdayOrderByUtcDateAsc(
+			String competitionCode,
+			MatchStatus status,
+			Integer matchday
+	);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	List<Match> findByProviderAndCompetitionCodeIgnoreCaseAndStatusAndMatchdayOrderByUtcDateAsc(
+			String provider,
 			String competitionCode,
 			MatchStatus status,
 			Integer matchday
@@ -38,4 +64,13 @@ public interface MatchRepository extends JpaRepository<Match, Long> {
 	Optional<Match> findWithDetailsById(Long id);
 
 	long countByStatusIn(Collection<MatchStatus> statuses);
+
+	long countByProviderAndStatusIn(String provider, Collection<MatchStatus> statuses);
+
+	boolean existsByProviderAndStatusInAndUtcDateBetween(
+			String provider,
+			Collection<MatchStatus> statuses,
+			Instant start,
+			Instant end
+	);
 }
