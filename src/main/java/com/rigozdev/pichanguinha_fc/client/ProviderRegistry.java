@@ -10,17 +10,20 @@ public class ProviderRegistry {
 
 	private static final Logger log = LoggerFactory.getLogger(ProviderRegistry.class);
 
+	private final ApiFootballClient apiFootballClient;
 	private final EspnFootballClient espnFootballClient;
 	private final FootballDataOrgClient footballDataOrgClient;
 	private final SimulatedLiveProvider simulatedLiveProvider;
 	private final AppProperties appProperties;
 
 	public ProviderRegistry(
+			ApiFootballClient apiFootballClient,
 			EspnFootballClient espnFootballClient,
 			FootballDataOrgClient footballDataOrgClient,
 			SimulatedLiveProvider simulatedLiveProvider,
 			AppProperties appProperties
 	) {
+		this.apiFootballClient = apiFootballClient;
 		this.espnFootballClient = espnFootballClient;
 		this.footballDataOrgClient = footballDataOrgClient;
 		this.simulatedLiveProvider = simulatedLiveProvider;
@@ -29,6 +32,13 @@ public class ProviderRegistry {
 
 	public FootballDataProvider activeProvider() {
 		String mode = appProperties.provider().mode();
+		if ("api-football".equalsIgnoreCase(mode)) {
+			if (apiFootballClient.hasApiKey()) {
+				return apiFootballClient;
+			}
+			log.warn("app.provider.mode=api-football but API_FOOTBALL_API_KEY is empty; falling back to simulated provider.");
+			return simulatedLiveProvider;
+		}
 		if ("espn".equalsIgnoreCase(mode)) {
 			return espnFootballClient;
 		}

@@ -34,7 +34,7 @@ public class MatchInsightsService {
 	private static final Duration LIVE_DETAIL_TTL = Duration.ofSeconds(20);
 	private static final Duration UPCOMING_DETAIL_TTL = Duration.ofMinutes(5);
 	private static final Duration FINISHED_DETAIL_TTL = Duration.ofHours(6);
-	private static final Duration LEADERS_TTL = Duration.ofMinutes(15);
+	private static final Duration LEADERS_TTL = Duration.ofMinutes(30);
 	private static final int MAX_CACHE_ENTRIES = 256;
 
 	private final MatchRepository matchRepository;
