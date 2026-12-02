@@ -7,12 +7,15 @@
 - **Última actualización:** 2026-12-02 (desde macOS)
 - **Estado de Git:**
   - Rama activa: `develop` (sincronizada con `origin/develop` y `main`)
-  - Última release estable en `main`: **`v0.5.0`**
-  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`, `feat/api-football-provider`
-- **Último hito:** Release **`v0.5.0`** desplegada a `main` integrando **API-Football v3 (Plan Pro)** con soporte completo para **9 ligas** (`PL, CLI, CHI, ARG, MLS, PD, CL, SA, BL1`), Centro del Partido completo (estadísticas + xG, eventos/VAR, alineaciones, estadio/árbitro, últimos 5 partidos) y goleadores/asistidores (`38/38` tests en verde y validado en vivo).
+  - Última release estable en `main`: **`v0.5.1`**
+  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`, `feat/api-football-provider`, `fix/standings-finished-reconciliation`
+- **Último hito:** Release **`v0.5.1`** desplegada a `main` corrigiendo la consistencia inmediata de tablas de posiciones tras partidos recién finalizados sobre `API-Football v3` mediante `StandingsReconciliationService` (línea base de `playedGames`, re-ranking por grupo, broadcast SSE forzado y descarte automático sin doble conteo al ponerse al día el proveedor; `43/43` tests en verde).
 
 ## Completado Recientemente
 
+- **`v0.5.1` — Reconciliación temporal de tablas para partidos recién finalizados (`fix/standings-finished-reconciliation`):**
+  - `src/main/java/com/rigozdev/pichanguinha_fc/service/StandingsReconciliationService.java` + integración en `SyncService` y `QueryService`: evita que los puntos/posiciones caigan temporalmente al pasar un partido de `IN_PLAY` a `FINISHED` cuando `/standings` de API-Football tarda en actualizar, y evita doble conteo mediante verificación de `playedGames > baseline` + `FootballDataProvider.standingsIncludeLiveMatches()`.
+  - `src/test/java/com/rigozdev/pichanguinha_fc/service/StandingsReconciliationServiceTest.java` + `SyncAndQueryOptimizationsTest.java`: cobertura unitaria e integración completa (`43/43` tests en verde).
 - **`v0.5.0` — Proveedor oficial `API-Football v3` + Bundesliga (`feat/api-football-provider`):**
   - `src/main/java/com/rigozdev/pichanguinha_fc/client/ApiFootballClient.java` + `ProviderRegistry.java` + `AppProperties.java`: adaptador oficial completo para `api-sports.io` (`7,500 req/día`), live feed en 1 llamada (`/fixtures?live=all`), tablas multi-grupo con inversión de racha y zonas, Match Center completo (`/fixtures?id={id}`) y líderes (`/players/topscorers`, `/players/topassists`).
   - `src/test/java/com/rigozdev/pichanguinha_fc/client/ApiFootballClientTest.java`: cobertura unitaria de ligas, live, standings multi-grupo, Match Center y manejo de errores HTTP 200.
@@ -34,7 +37,7 @@
 
 ### P2 — Calidad y CI/CD
 - Agregar GitHub Actions (`.github/workflows/ci.yml`) en `pichanguinha-fc` ejecutando `./gradlew test` (ya contemplado dentro del plan `docs/plans/auth-accounts-plan.md`).
-- Verificar en Railway que `APP_TRACKED_COMPETITIONS` incluya `PL` al inicio (`PL,CLI,CHI,ARG,MLS,PD,CL,SA`).
+- Verificar en Railway que `APP_PROVIDER_MODE=api-football`, `API_FOOTBALL_API_KEY` y `APP_TRACKED_COMPETITIONS=PL,CLI,CHI,ARG,MLS,PD,CL,SA,BL1` estén configuradas correctamente.
 
 ## Decisiones Técnicas Vigentes
 

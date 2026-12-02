@@ -58,6 +58,11 @@ public class SimulatedLiveProvider implements FootballDataProvider {
 	}
 
 	@Override
+	public boolean standingsIncludeLiveMatches() {
+		return true;
+	}
+
+	@Override
 	public ExternalCompetition fetchCompetition(String competitionCode) {
 		ExternalCompetition comp = competitions.get(competitionCode.toUpperCase());
 		if (comp == null) {

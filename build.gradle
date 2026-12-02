@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'com.rigozdev'
-version = '0.5.0'
+version = '0.5.1'
 
 springBoot {
 	buildInfo()
