@@ -2,6 +2,19 @@
 
 Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
 
+## [0.4.2] - 2026-12-02
+
+### Added
+- Modo `KICKOFF_WATCH` en `AdaptivePollingScheduler`: cuando no hay partidos `IN_PLAY`/`PAUSED` pero existen partidos `TIMED`/`SCHEDULED` en la ventana `[ahora - 3h, ahora + 10m]`, ejecuta un escaneo liviano de `syncLiveMatches()` cada 60s para detectar inicios de partido sin esperar el intervalo *idle* de 15 min.
+- Telemetría operativa de polling en `GET /api/v1/health` (`polling.enabled`, `polling.mode`, `polling.lastPollAt`, `polling.lastSuccessfulPollAt`, `polling.lastError`).
+
+### Changed
+- `FootballDataOrgClient` optimizado para producción sobre el plan gratuito de `football-data.org` v4 (10 req/min): caché de metadatos de competición (6 h, alimentado también desde `/standings`), ventana de fechas en `fetchMatches` (`-7d` a `+14d`), soporte completo de tablas multi-grupo (`GROUP_A..H` → `Grupo A..H`) y espera cortés (*pacing*) en `enforceQuota()` para sincronizar las 5 ligas sin disparar `429` ni abortar el ciclo.
+- `.env.production.example` actualizado recomendando `APP_PROVIDER_MODE=football-data`, `APP_TRACKED_COMPETITIONS=PL,CLI,PD,CL,SA` y `APP_POLLING_LIVE_MS=20000` en Railway.
+
+### Fixed
+- Cambio limpio de proveedor (`espn-live` → `football-data-org`) sobre bases de datos existentes: `Competition.adoptProvider` + `SyncService.bootstrapOnStartup` y consultas acotadas al proveedor activo en `QueryService` evitan partidos duplicados, tablas mezcladas o competiciones obsoletas de proveedores previos.
+
 ## [0.4.1] - 2026-11-30
 
 ### Changed

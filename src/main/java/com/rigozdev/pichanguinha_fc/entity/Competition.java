@@ -64,4 +64,20 @@ public class Competition {
 		this.emblemUrl = emblemUrl;
 		this.updatedAt = updatedAt;
 	}
+
+	public void adoptProvider(
+			String provider,
+			String externalId,
+			String name,
+			String areaName,
+			String emblemUrl,
+			Instant updatedAt
+	) {
+		this.provider = provider;
+		this.externalId = externalId;
+		this.name = name;
+		this.areaName = areaName;
+		this.emblemUrl = emblemUrl;
+		this.updatedAt = updatedAt;
+	}
 }

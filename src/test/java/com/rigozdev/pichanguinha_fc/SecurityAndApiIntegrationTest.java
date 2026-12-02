@@ -36,7 +36,9 @@ class SecurityAndApiIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status", is("UP")))
 				.andExpect(jsonPath("$.version", notNullValue()))
-				.andExpect(jsonPath("$.provider", is("simulated-live")));
+				.andExpect(jsonPath("$.provider", is("simulated-live")))
+				.andExpect(jsonPath("$.polling.enabled", is(false)))
+				.andExpect(jsonPath("$.polling.mode", notNullValue()));
 	}
 
 	@Test
