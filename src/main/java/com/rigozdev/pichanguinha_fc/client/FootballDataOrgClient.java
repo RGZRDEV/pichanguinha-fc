@@ -1,5 +1,6 @@
 package com.rigozdev.pichanguinha_fc.client;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalCompetition;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalMatch;
 import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalSeason;
@@ -8,13 +9,21 @@ import com.rigozdev.pichanguinha_fc.client.ExternalFootballModels.ExternalTeam;
 import com.rigozdev.pichanguinha_fc.config.AppProperties;
 import com.rigozdev.pichanguinha_fc.entity.MatchStatus;
 import com.rigozdev.pichanguinha_fc.exception.ExternalProviderException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,11 +37,19 @@ public class FootballDataOrgClient implements FootballDataProvider {
 
 	public static final String PROVIDER_NAME = "football-data-org";
 	private static final int FREE_TIER_MAX_CALLS_PER_MINUTE = 9;
+	private static final long QUOTA_WINDOW_MS = 60_000L;
+	private static final long MAX_QUOTA_WAIT_MS = 62_000L;
+	private static final Duration COMPETITION_CACHE_TTL = Duration.ofHours(6);
+	private static final int MATCH_WINDOW_DAYS_BACK = 7;
+	private static final int MATCH_WINDOW_DAYS_AHEAD = 14;
 	private static final Logger log = LoggerFactory.getLogger(FootballDataOrgClient.class);
 
 	private final RestClient restClient;
 	private final String apiKey;
+	private final Clock clock;
+	private final boolean waitForQuota;
 	private final Deque<Long> callTimestamps = new ArrayDeque<>();
+	private final Map<String, CachedCompetition> competitionCache = new ConcurrentHashMap<>();
 
 	@Autowired
 	public FootballDataOrgClient(AppProperties appProperties) {
@@ -43,18 +60,26 @@ public class FootballDataOrgClient implements FootballDataProvider {
 				: "https://api.football-data.org/v4";
 		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
 		factory.setConnectTimeout(Duration.ofSeconds(5));
-		factory.setReadTimeout(Duration.ofSeconds(10));
+		factory.setReadTimeout(Duration.ofSeconds(12));
 		this.restClient = RestClient.builder()
 				.requestFactory(factory)
 				.baseUrl(baseUrl)
 				.defaultHeader("Accept", "application/json")
 				.build();
+		this.clock = Clock.systemUTC();
+		this.waitForQuota = true;
 	}
 
-	// Package-private constructor for unit tests with custom RestClient
+	// Package-private constructors for unit tests with custom RestClient / Clock
 	FootballDataOrgClient(RestClient restClient, String apiKey) {
+		this(restClient, apiKey, Clock.systemUTC(), false);
+	}
+
+	FootballDataOrgClient(RestClient restClient, String apiKey, Clock clock, boolean waitForQuota) {
 		this.restClient = restClient;
 		this.apiKey = apiKey != null ? apiKey : "";
+		this.clock = clock;
+		this.waitForQuota = waitForQuota;
 	}
 
 	@Override
@@ -68,28 +93,48 @@ public class FootballDataOrgClient implements FootballDataProvider {
 
 	@Override
 	public ExternalCompetition fetchCompetition(String competitionCode) {
-		FdCompetitionPayload payload = executeGet("/competitions/{code}", FdCompetitionPayload.class, competitionCode);
-		if (payload == null) {
-			throw new ExternalProviderException("Empty competition payload for " + competitionCode);
+		String normalizedCode = normalizeCode(competitionCode);
+		CachedCompetition cached = competitionCache.get(normalizedCode);
+		Instant now = clock.instant();
+		if (cached != null && Duration.between(cached.cachedAt(), now).compareTo(COMPETITION_CACHE_TTL) < 0) {
+			return cached.competition();
 		}
-		return new ExternalCompetition(
+
+		FdCompetitionPayload payload = executeGet("/competitions/{code}", FdCompetitionPayload.class, normalizedCode);
+		if (payload == null) {
+			throw new ExternalProviderException("Empty competition payload for " + normalizedCode);
+		}
+		ExternalCompetition mapped = new ExternalCompetition(
 				String.valueOf(payload.id()),
-				payload.code(),
-				payload.name(),
-				payload.area() != null ? payload.area().name() : "Unknown",
-				payload.emblem(),
+				normalizeCode(payload.code() != null ? payload.code() : normalizedCode),
+				truncate(nonBlank(payload.name(), normalizedCode), 120),
+				truncate(payload.area() != null ? nonBlank(payload.area().name(), "Unknown") : "Unknown", 80),
+				truncate(payload.emblem(), 512),
 				mapSeason(payload.currentSeason())
 		);
+		competitionCache.put(normalizedCode, new CachedCompetition(mapped, now));
+		return mapped;
 	}
 
 	@Override
 	public List<ExternalMatch> fetchMatches(String competitionCode) {
-		FdMatchesEnvelope envelope = executeGet("/competitions/{code}/matches", FdMatchesEnvelope.class, competitionCode);
+		String normalizedCode = normalizeCode(competitionCode);
+		LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+		LocalDate dateFrom = today.minusDays(MATCH_WINDOW_DAYS_BACK);
+		LocalDate dateTo = today.plusDays(MATCH_WINDOW_DAYS_AHEAD);
+
+		FdMatchesEnvelope envelope = executeGet(
+				"/competitions/{code}/matches?dateFrom={dateFrom}&dateTo={dateTo}",
+				FdMatchesEnvelope.class,
+				normalizedCode,
+				dateFrom.toString(),
+				dateTo.toString()
+		);
 		if (envelope == null || envelope.matches() == null) {
 			return List.of();
 		}
 		return envelope.matches().stream()
-				.map(m -> mapMatch(m, competitionCode))
+				.map(m -> mapMatch(m, normalizedCode))
 				.toList();
 	}
 
@@ -98,7 +143,15 @@ public class FootballDataOrgClient implements FootballDataProvider {
 		if (competitionCodes == null || competitionCodes.isEmpty()) {
 			return List.of();
 		}
-		String codesParam = String.join(",", competitionCodes);
+		String codesParam = competitionCodes.stream()
+				.map(FootballDataOrgClient::normalizeCode)
+				.filter(c -> !c.isBlank())
+				.distinct()
+				.reduce((a, b) -> a + "," + b)
+				.orElse("");
+		if (codesParam.isBlank()) {
+			return List.of();
+		}
 		FdMatchesEnvelope envelope = executeGet(
 				"/matches?competitions={codes}&status=LIVE,IN_PLAY,PAUSED",
 				FdMatchesEnvelope.class,
@@ -107,8 +160,9 @@ public class FootballDataOrgClient implements FootballDataProvider {
 		if (envelope == null || envelope.matches() == null) {
 			return List.of();
 		}
+		String fallbackCode = normalizeCode(competitionCodes.getFirst());
 		return envelope.matches().stream()
-				.map(m -> mapMatch(m, m.competition() != null ? m.competition().code() : competitionCodes.getFirst()))
+				.map(m -> mapMatch(m, m.competition() != null ? m.competition().code() : fallbackCode))
 				.toList();
 	}
 
@@ -122,47 +176,93 @@ public class FootballDataOrgClient implements FootballDataProvider {
 			return Optional.empty();
 		}
 		String compCode = match.competition() != null && match.competition().code() != null
-				? match.competition().code()
+				? normalizeCode(match.competition().code())
 				: "UNKNOWN";
 		return Optional.of(mapMatch(match, compCode));
 	}
 
 	@Override
 	public List<ExternalStanding> fetchStandings(String competitionCode) {
-		FdStandingsEnvelope envelope = executeGet("/competitions/{code}/standings", FdStandingsEnvelope.class, competitionCode);
+		String normalizedCode = normalizeCode(competitionCode);
+		FdStandingsEnvelope envelope = executeGet(
+				"/competitions/{code}/standings",
+				FdStandingsEnvelope.class,
+				normalizedCode
+		);
 		if (envelope == null || envelope.standings() == null) {
 			return List.of();
 		}
-		List<FdStandingRow> rows = envelope.standings().stream()
-				.filter(s -> "TOTAL".equalsIgnoreCase(s.type()))
-				.findFirst()
-				.map(FdStandingGroup::table)
-				.orElse(List.of());
-		int groupSize = rows.size();
-		return rows.stream()
-				.map(row -> {
-					StandingZoneResolver.ResolvedZone zone = StandingZoneResolver.resolve(
-							competitionCode, row.position(), groupSize, null
-					);
-					return new ExternalStanding(
-							row.position(),
-							null,
-							0,
-							mapTeam(row.team()),
-							row.playedGames(),
-							row.won(),
-							row.draw(),
-							row.lost(),
-							row.points(),
-							row.goalsFor(),
-							row.goalsAgainst(),
-							row.goalDifference(),
-							StandingZoneResolver.normalizeForm(row.form()),
-							zone.zoneCode(),
-							zone.zoneLabel()
-					);
-				})
+		cacheCompetitionFromStandings(normalizedCode, envelope);
+
+		List<FdStandingGroup> totalGroups = envelope.standings().stream()
+				.filter(s -> s != null && "TOTAL".equalsIgnoreCase(s.type()) && s.table() != null && !s.table().isEmpty())
 				.toList();
+		if (totalGroups.isEmpty()) {
+			return List.of();
+		}
+
+		boolean multiGroup = totalGroups.size() > 1;
+		Set<String> seenTeamIds = new HashSet<>();
+		List<ExternalStanding> allStandings = new ArrayList<>();
+		int groupOrder = 0;
+
+		for (FdStandingGroup group : totalGroups) {
+			String rawGroupName = group.group() != null ? group.group().replace('_', ' ') : null;
+			String formattedGroupName = multiGroup
+					? StandingZoneResolver.formatGroupName(normalizedCode, rawGroupName, null)
+					: null;
+			int groupSize = group.table().size();
+
+			for (FdStandingRow row : group.table()) {
+				if (row == null || row.team() == null) {
+					continue;
+				}
+				ExternalTeam team = mapTeam(row.team());
+				if (!seenTeamIds.add(team.externalId())) {
+					continue;
+				}
+				StandingZoneResolver.ResolvedZone zone = StandingZoneResolver.resolve(
+						normalizedCode, row.position(), groupSize, null
+				);
+				allStandings.add(new ExternalStanding(
+						row.position(),
+						formattedGroupName,
+						multiGroup ? groupOrder : 0,
+						team,
+						row.playedGames(),
+						row.won(),
+						row.draw(),
+						row.lost(),
+						row.points(),
+						row.goalsFor(),
+						row.goalsAgainst(),
+						row.goalDifference(),
+						StandingZoneResolver.normalizeForm(row.form()),
+						zone.zoneCode(),
+						zone.zoneLabel()
+				));
+			}
+			groupOrder++;
+		}
+
+		return allStandings;
+	}
+
+	private void cacheCompetitionFromStandings(String normalizedCode, FdStandingsEnvelope envelope) {
+		if (envelope.competition() == null || envelope.season() == null) {
+			return;
+		}
+		FdCompetitionRef ref = envelope.competition();
+		String areaName = envelope.area() != null ? nonBlank(envelope.area().name(), "Unknown") : "Unknown";
+		ExternalCompetition mapped = new ExternalCompetition(
+				String.valueOf(ref.id()),
+				normalizeCode(ref.code() != null ? ref.code() : normalizedCode),
+				truncate(nonBlank(ref.name(), normalizedCode), 120),
+				truncate(areaName, 80),
+				truncate(ref.emblem(), 512),
+				mapSeason(envelope.season())
+		);
+		competitionCache.put(normalizedCode, new CachedCompetition(mapped, clock.instant()));
 	}
 
 	private <T> T executeGet(String uriTemplate, Class<T> responseType, Object... uriVars) {
@@ -178,30 +278,52 @@ public class FootballDataOrgClient implements FootballDataProvider {
 					.body(responseType);
 		} catch (RestClientException ex) {
 			log.warn("football-data.org request failed for {}: {}", uriTemplate, ex.getMessage());
-			throw new ExternalProviderException("Failed to fetch data from football-data.org", ex);
+			throw new ExternalProviderException("Failed to fetch data from football-data.org: " + ex.getMessage(), ex);
 		}
 	}
 
 	private synchronized void enforceQuota() {
-		long now = System.currentTimeMillis();
-		while (!callTimestamps.isEmpty() && now - callTimestamps.peekFirst() >= 60_000L) {
-			callTimestamps.pollFirst();
-		}
+		long now = clock.millis();
+		pruneExpiredQuotaEntries(now);
+
 		if (callTimestamps.size() >= FREE_TIER_MAX_CALLS_PER_MINUTE) {
-			throw new ExternalProviderException("Local rate-limit guard triggered for football-data.org free tier.");
+			if (!waitForQuota) {
+				throw new ExternalProviderException("Local rate-limit guard triggered for football-data.org free tier.");
+			}
+			Long oldest = callTimestamps.peekFirst();
+			long sleepMs = oldest != null ? Math.max(250L, (oldest + QUOTA_WINDOW_MS) - now + 250L) : 1_000L;
+			if (sleepMs > MAX_QUOTA_WAIT_MS) {
+				throw new ExternalProviderException("Local rate-limit guard triggered for football-data.org free tier.");
+			}
+			log.info("Pacing football-data.org request by {}ms to respect 10 req/min free-tier quota.", sleepMs);
+			try {
+				Thread.sleep(sleepMs);
+			} catch (InterruptedException ie) {
+				Thread.currentThread().interrupt();
+				throw new ExternalProviderException("Interrupted while waiting for football-data.org quota slot.", ie);
+			}
+			now = clock.millis();
+			pruneExpiredQuotaEntries(now);
 		}
+
 		callTimestamps.addLast(now);
 	}
 
+	private void pruneExpiredQuotaEntries(long now) {
+		while (!callTimestamps.isEmpty() && now - callTimestamps.peekFirst() >= QUOTA_WINDOW_MS) {
+			callTimestamps.pollFirst();
+		}
+	}
+
 	private ExternalSeason mapSeason(FdSeason season) {
+		LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
 		if (season == null) {
-			LocalDate today = LocalDate.now();
 			return new ExternalSeason("season-" + today.getYear(), today.minusMonths(3), today.plusMonths(6), 1);
 		}
 		return new ExternalSeason(
 				String.valueOf(season.id()),
-				season.startDate() != null ? LocalDate.parse(season.startDate()) : LocalDate.now().minusMonths(3),
-				season.endDate() != null ? LocalDate.parse(season.endDate()) : LocalDate.now().plusMonths(6),
+				season.startDate() != null ? LocalDate.parse(season.startDate()) : today.minusMonths(3),
+				season.endDate() != null ? LocalDate.parse(season.endDate()) : today.plusMonths(6),
 				season.currentMatchday()
 		);
 	}
@@ -210,20 +332,21 @@ public class FootballDataOrgClient implements FootballDataProvider {
 		if (team == null) {
 			return new ExternalTeam("unknown", "Unknown", "Unknown", "UNK", null);
 		}
-		String shortName = (team.shortName() != null && !team.shortName().isBlank()) ? team.shortName() : team.name();
+		String fullName = truncate(nonBlank(team.name(), "Unknown"), 120);
+		String shortName = truncate(nonBlank(team.shortName(), fullName), 80);
 		return new ExternalTeam(
 				String.valueOf(team.id()),
-				team.name(),
+				fullName,
 				shortName,
-				team.tla(),
-				team.crest()
+				truncate(team.tla(), 10),
+				truncate(team.crest(), 512)
 		);
 	}
 
 	private ExternalMatch mapMatch(FdMatch match, String fallbackCompCode) {
 		String compCode = match.competition() != null && match.competition().code() != null
-				? match.competition().code()
-				: fallbackCompCode;
+				? normalizeCode(match.competition().code())
+				: normalizeCode(fallbackCompCode);
 		Integer homeScore = match.score() != null && match.score().fullTime() != null ? match.score().fullTime().home() : null;
 		Integer awayScore = match.score() != null && match.score().fullTime() != null ? match.score().fullTime().away() : null;
 		Integer htHome = match.score() != null && match.score().halfTime() != null ? match.score().halfTime().home() : null;
@@ -242,18 +365,51 @@ public class FootballDataOrgClient implements FootballDataProvider {
 				awayScore,
 				htHome,
 				htAway,
-				match.utcDate() != null ? Instant.parse(match.utcDate()) : Instant.now(),
+				match.utcDate() != null ? Instant.parse(match.utcDate()) : clock.instant(),
 				List.of()
 		);
 	}
 
+	private static String normalizeCode(String code) {
+		return code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
+	}
+
+	private static String nonBlank(String value, String fallback) {
+		return (value != null && !value.isBlank()) ? value.trim() : fallback;
+	}
+
+	private static String truncate(String value, int maxLen) {
+		if (value == null) {
+			return null;
+		}
+		String trimmed = value.trim();
+		return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
+	}
+
+	private record CachedCompetition(ExternalCompetition competition, Instant cachedAt) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	record FdArea(String name) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	record FdSeason(long id, String startDate, String endDate, Integer currentMatchday) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	record FdCompetitionPayload(long id, String code, String name, String emblem, FdArea area, FdSeason currentSeason) {}
-	record FdCompetitionRef(long id, String code, String name) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record FdCompetitionRef(long id, String code, String name, String emblem) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	record FdTeam(long id, String name, String shortName, String tla, String crest) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	record FdScorePair(Integer home, Integer away) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	record FdScore(FdScorePair fullTime, FdScorePair halfTime) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	record FdMatch(
 			long id,
 			FdCompetitionRef competition,
@@ -266,7 +422,11 @@ public class FootballDataOrgClient implements FootballDataProvider {
 			FdTeam awayTeam,
 			FdScore score
 	) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	record FdMatchesEnvelope(List<FdMatch> matches) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
 	record FdStandingRow(
 			int position,
 			FdTeam team,
@@ -280,6 +440,15 @@ public class FootballDataOrgClient implements FootballDataProvider {
 			int goalDifference,
 			String form
 	) {}
-	record FdStandingGroup(String type, List<FdStandingRow> table) {}
-	record FdStandingsEnvelope(List<FdStandingGroup> standings) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record FdStandingGroup(String stage, String type, String group, List<FdStandingRow> table) {}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record FdStandingsEnvelope(
+			FdArea area,
+			FdCompetitionRef competition,
+			FdSeason season,
+			List<FdStandingGroup> standings
+	) {}
 }
