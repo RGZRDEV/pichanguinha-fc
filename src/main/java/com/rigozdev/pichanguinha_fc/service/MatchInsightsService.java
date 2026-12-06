@@ -7,6 +7,7 @@ import com.rigozdev.pichanguinha_fc.dto.CompetitionLeadersResponse;
 import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse;
 import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.StatCategory;
 import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.StatMetric;
+import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.TimelineEvent;
 import com.rigozdev.pichanguinha_fc.dto.MatchResponse;
 import com.rigozdev.pichanguinha_fc.dto.MatchStatisticResponse;
 import com.rigozdev.pichanguinha_fc.entity.Competition;
@@ -16,14 +17,17 @@ import com.rigozdev.pichanguinha_fc.exception.ResourceNotFoundException;
 import com.rigozdev.pichanguinha_fc.repository.CompetitionRepository;
 import com.rigozdev.pichanguinha_fc.repository.MatchRepository;
 import com.rigozdev.pichanguinha_fc.repository.MatchStatisticRepository;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class MatchInsightsService {
 
 	private static final Duration LIVE_DETAIL_TTL = Duration.ofSeconds(20);
+	private static final Duration INCOMPLETE_EVENTS_TTL = Duration.ofSeconds(5);
 	private static final Duration UPCOMING_DETAIL_TTL = Duration.ofMinutes(5);
 	private static final Duration FINISHED_DETAIL_TTL = Duration.ofHours(6);
 	private static final Duration LEADERS_TTL = Duration.ofMinutes(30);
@@ -42,10 +47,12 @@ public class MatchInsightsService {
 	private final CompetitionRepository competitionRepository;
 	private final ProviderRegistry providerRegistry;
 	private final DtoMapper dtoMapper;
+	private final Clock clock;
 
-	private final Map<Long, CachedEntry<MatchDetailResponse>> detailCache = new ConcurrentHashMap<>();
+	private final Map<Long, CachedMatchDetail> detailCache = new ConcurrentHashMap<>();
 	private final Map<String, CachedEntry<CompetitionLeadersResponse>> leadersCache = new ConcurrentHashMap<>();
 
+	@Autowired
 	public MatchInsightsService(
 			MatchRepository matchRepository,
 			MatchStatisticRepository matchStatisticRepository,
@@ -53,21 +60,32 @@ public class MatchInsightsService {
 			ProviderRegistry providerRegistry,
 			DtoMapper dtoMapper
 	) {
+		this(matchRepository, matchStatisticRepository, competitionRepository, providerRegistry, dtoMapper, Clock.systemUTC());
+	}
+
+	MatchInsightsService(
+			MatchRepository matchRepository,
+			MatchStatisticRepository matchStatisticRepository,
+			CompetitionRepository competitionRepository,
+			ProviderRegistry providerRegistry,
+			DtoMapper dtoMapper,
+			Clock clock
+	) {
 		this.matchRepository = matchRepository;
 		this.matchStatisticRepository = matchStatisticRepository;
 		this.competitionRepository = competitionRepository;
 		this.providerRegistry = providerRegistry;
 		this.dtoMapper = dtoMapper;
+		this.clock = clock;
 	}
 
 	public MatchDetailResponse getMatchDetail(Long matchId) {
 		Match match = matchRepository.findWithDetailsById(matchId)
 				.orElseThrow(() -> new ResourceNotFoundException("Match not found: " + matchId));
 
-		Instant now = Instant.now();
-		Duration ttl = resolveDetailTtl(match.getStatus());
-		CachedEntry<MatchDetailResponse> cached = detailCache.get(matchId);
-		if (cached != null && Duration.between(cached.cachedAt(), now).compareTo(ttl) < 0) {
+		Instant now = clock.instant();
+		CachedMatchDetail cached = detailCache.get(matchId);
+		if (isCacheEntryValid(cached, match, now)) {
 			return cached.value();
 		}
 
@@ -79,19 +97,23 @@ public class MatchInsightsService {
 				.map(ExternalMatchInsights::statCategories)
 				.filter(list -> list != null && !list.isEmpty())
 				.orElseGet(() -> buildFallbackCategories(matchDto));
+		List<TimelineEvent> events = external.map(ExternalMatchInsights::events).orElse(List.of());
 
 		MatchDetailResponse response = new MatchDetailResponse(
 				matchDto,
 				external.map(ExternalMatchInsights::venueInfo).orElse(null),
 				statCategories,
-				external.map(ExternalMatchInsights::events).orElse(List.of()),
+				events,
 				external.map(ExternalMatchInsights::lineups).orElse(List.of()),
 				external.map(ExternalMatchInsights::recentForm).orElse(List.of()),
 				now
 		);
 
-		evictIfOversized(detailCache, now, FINISHED_DETAIL_TTL);
-		detailCache.put(matchId, new CachedEntry<>(response, now));
+		boolean incompleteGoals = hasMissingGoalEvents(match, events);
+		evictDetailCacheIfOversized(now);
+		detailCache.put(matchId, new CachedMatchDetail(
+				response, now, match.getStatus(), match.getHomeScore(), match.getAwayScore(), incompleteGoals
+		));
 		return response;
 	}
 
@@ -100,7 +122,7 @@ public class MatchInsightsService {
 				.orElseThrow(() -> new ResourceNotFoundException("Competition not found: " + competitionCode));
 
 		String key = comp.getCode().toUpperCase(Locale.ROOT);
-		Instant now = Instant.now();
+		Instant now = clock.instant();
 		CachedEntry<CompetitionLeadersResponse> cached = leadersCache.get(key);
 		if (cached != null && Duration.between(cached.cachedAt(), now).compareTo(LEADERS_TTL) < 0) {
 			return cached.value();
@@ -119,6 +141,38 @@ public class MatchInsightsService {
 
 		leadersCache.put(key, new CachedEntry<>(response, now));
 		return response;
+	}
+
+	private boolean isCacheEntryValid(CachedMatchDetail cached, Match match, Instant now) {
+		if (cached == null) {
+			return false;
+		}
+		if (!Objects.equals(cached.status(), match.getStatus())
+				|| !Objects.equals(cached.homeScore(), match.getHomeScore())
+				|| !Objects.equals(cached.awayScore(), match.getAwayScore())) {
+			return false;
+		}
+		Duration effectiveTtl = cached.incompleteGoalEvents()
+				? INCOMPLETE_EVENTS_TTL
+				: resolveDetailTtl(match.getStatus());
+		return Duration.between(cached.cachedAt(), now).compareTo(effectiveTtl) < 0;
+	}
+
+	private static boolean hasMissingGoalEvents(Match match, List<TimelineEvent> events) {
+		int homeGoals = match.getHomeScore() != null ? match.getHomeScore() : 0;
+		int awayGoals = match.getAwayScore() != null ? match.getAwayScore() : 0;
+		int expectedGoals = homeGoals + awayGoals;
+		if (expectedGoals <= 0) {
+			return false;
+		}
+		long recordedGoalEvents = events == null ? 0L : events.stream()
+				.filter(ev -> ev != null && isGoalEventType(ev.type()))
+				.count();
+		return recordedGoalEvents < expectedGoals;
+	}
+
+	private static boolean isGoalEventType(String type) {
+		return "GOAL".equals(type) || "PENALTY_GOAL".equals(type) || "OWN_GOAL".equals(type);
 	}
 
 	private Duration resolveDetailTtl(MatchStatus status) {
@@ -186,14 +240,23 @@ public class MatchInsightsService {
 		return total <= 0 ? 50.0 : Math.round((h * 1000.0) / total) / 10.0;
 	}
 
-	private static <K, V> void evictIfOversized(Map<K, CachedEntry<V>> cache, Instant now, Duration maxAge) {
-		if (cache.size() >= MAX_CACHE_ENTRIES) {
-			cache.entrySet().removeIf(e -> Duration.between(e.getValue().cachedAt(), now).compareTo(maxAge) >= 0);
-			if (cache.size() >= MAX_CACHE_ENTRIES) {
-				cache.clear();
+	private void evictDetailCacheIfOversized(Instant now) {
+		if (detailCache.size() >= MAX_CACHE_ENTRIES) {
+			detailCache.entrySet().removeIf(e -> Duration.between(e.getValue().cachedAt(), now).compareTo(FINISHED_DETAIL_TTL) >= 0);
+			if (detailCache.size() >= MAX_CACHE_ENTRIES) {
+				detailCache.clear();
 			}
 		}
 	}
+
+	private record CachedMatchDetail(
+			MatchDetailResponse value,
+			Instant cachedAt,
+			MatchStatus status,
+			Integer homeScore,
+			Integer awayScore,
+			boolean incompleteGoalEvents
+	) {}
 
 	private record CachedEntry<T>(T value, Instant cachedAt) {}
 }
