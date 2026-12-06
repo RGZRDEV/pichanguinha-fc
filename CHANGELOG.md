@@ -2,6 +2,15 @@
 
 Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
 
+## [0.5.2] - 2026-12-06
+
+### Fixed
+- **Sincronización e invalidación inmediata de eventos de gol en el Centro del Partido (`MatchInsightsService` + `ApiFootballClient`):**
+  - `detailCache` ahora almacena el estado (`status`) y el marcador (`homeScore`, `awayScore`) del partido cacheado, invalidando automáticamente la caché en cuanto cambia el marcador o el estado del partido (en lugar de esperar 20 s en vivo o 6 h al finalizar).
+  - Cuando los eventos de gol (`GOAL`, `PENALTY_GOAL`, `OWN_GOAL`) aún son menores a `homeScore + awayScore` (por retardo del proveedor al publicar `events[]`), el TTL de caché baja automáticamente a **5 segundos** hasta que los eventos alcancen al marcador.
+  - `ApiFootballClient.mapEventType` ahora distingue `MISSED_PENALTY` (`"Missed Penalty"`) de `PENALTY_GOAL` para no mostrar penales fallados como goles ni contarlos en la verificación de goles registrados.
+  - Cobertura unitaria añadida en `MatchInsightsServiceTest` y `ApiFootballClientTest` (`48` tests en verde).
+
 ## [0.5.1] - 2026-12-02
 
 ### Fixed

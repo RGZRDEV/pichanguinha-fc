@@ -4,15 +4,18 @@
 
 ## Estado Actual
 
-- **Última actualización:** 2026-12-02 (desde macOS)
+- **Última actualización:** 2026-12-06 (desde macOS)
 - **Estado de Git:**
   - Rama activa: `develop` (sincronizada con `origin/develop` y `main`)
-  - Última release estable en `main`: **`v0.5.1`**
-  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`, `feat/api-football-provider`, `fix/standings-finished-reconciliation`
-- **Último hito:** Release **`v0.5.1`** desplegada a `main` corrigiendo la consistencia inmediata de tablas de posiciones tras partidos recién finalizados sobre `API-Football v3` mediante `StandingsReconciliationService` (línea base de `playedGames`, re-ranking por grupo, broadcast SSE forzado y descarte automático sin doble conteo al ponerse al día el proveedor; `43/43` tests en verde).
+  - Última release estable en `main`: **`v0.5.2`**
+  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`, `feat/api-football-provider`, `fix/standings-finished-reconciliation`, `fix/live-match-events-sync`
+- **Último hito:** Release **`v0.5.2`** desplegada a `main` corrigiendo la invalidación de caché de eventos en `MatchInsightsService` ante cambios de marcador/estado o goles faltantes (TTL dinámico de 5 s) y la distinción de `MISSED_PENALTY` en `ApiFootballClient` (`48/48` tests en verde).
 
 ## Completado Recientemente
 
+- **`v0.5.2` — Invalidación inmediata de eventos de gol en Centro del Partido (`fix/live-match-events-sync`):**
+  - `src/main/java/com/rigozdev/pichanguinha_fc/service/MatchInsightsService.java` + `ApiFootballClient.java`: invalidación inmediata de `detailCache` al cambiar `homeScore`, `awayScore` o `status`, TTL corto de `5 s` cuando faltan eventos de gol respecto al marcador, y mapeo explícito de `MISSED_PENALTY`.
+  - `src/test/java/com/rigozdev/pichanguinha_fc/service/MatchInsightsServiceTest.java` + `ApiFootballClientTest.java`: cobertura completa (`48/48` tests en verde).
 - **`v0.5.1` — Reconciliación temporal de tablas para partidos recién finalizados (`fix/standings-finished-reconciliation`):**
   - `src/main/java/com/rigozdev/pichanguinha_fc/service/StandingsReconciliationService.java` + integración en `SyncService` y `QueryService`: evita que los puntos/posiciones caigan temporalmente al pasar un partido de `IN_PLAY` a `FINISHED` cuando `/standings` de API-Football tarda en actualizar, y evita doble conteo mediante verificación de `playedGames > baseline` + `FootballDataProvider.standingsIncludeLiveMatches()`.
   - `src/test/java/com/rigozdev/pichanguinha_fc/service/StandingsReconciliationServiceTest.java` + `SyncAndQueryOptimizationsTest.java`: cobertura unitaria e integración completa (`43/43` tests en verde).
