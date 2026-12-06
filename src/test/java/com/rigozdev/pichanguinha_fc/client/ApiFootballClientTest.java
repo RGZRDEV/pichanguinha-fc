@@ -357,4 +357,67 @@ class ApiFootballClientTest {
 
 		server.verify();
 	}
+
+	@Test
+	void distinguishesMissedPenaltyFromPenaltyGoalInTimelineEvents() {
+		RestClient.Builder builder = RestClient.builder().baseUrl(BASE);
+		MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+		ApiFootballClient client = new ApiFootballClient(builder.build(), "demo-pro-key", FIXED_CLOCK);
+
+		server.expect(requestTo(BASE + "/fixtures?id=7777"))
+				.andRespond(withSuccess("""
+						{
+						  "errors": [],
+						  "response": [{
+						    "fixture": {
+						      "id": 7777,
+						      "date": "2026-12-06T20:00:00+00:00",
+						      "status": { "short": "2H", "elapsed": 80 }
+						    },
+						    "league": { "id": 265, "name": "Primera División", "season": 2026, "round": "Regular Season - 29" },
+						    "teams": {
+						      "home": { "id": 2320, "name": "Cobresal" },
+						      "away": { "id": 2315, "name": "Colo Colo" }
+						    },
+						    "goals": { "home": 1, "away": 0 },
+						    "events": [
+						      {
+						        "time": { "elapsed": 40, "extra": null },
+						        "team": { "id": 2315, "name": "Colo Colo" },
+						        "player": { "id": 10, "name": "A. Vidal" },
+						        "assist": { "id": null, "name": null },
+						        "type": "Goal",
+						        "detail": "Missed Penalty"
+						      },
+						      {
+						        "time": { "elapsed": 76, "extra": null },
+						        "team": { "id": 2320, "name": "Cobresal" },
+						        "player": { "id": 20, "name": "A. Castillo" },
+						        "assist": { "id": null, "name": null },
+						        "type": "Goal",
+						        "detail": "Penalty"
+						      }
+						    ],
+						    "lineups": [],
+						    "statistics": []
+						  }]
+						}
+						""", MediaType.APPLICATION_JSON));
+		server.expect(requestTo(BASE + "/fixtures?team=2320&last=5&status=FT-AET-PEN"))
+				.andRespond(withSuccess("""
+						{ "errors": [], "response": [] }
+						""", MediaType.APPLICATION_JSON));
+		server.expect(requestTo(BASE + "/fixtures?team=2315&last=5&status=FT-AET-PEN"))
+				.andRespond(withSuccess("""
+						{ "errors": [], "response": [] }
+						""", MediaType.APPLICATION_JSON));
+
+		var insights = client.fetchMatchInsights("CHI", "7777").orElseThrow();
+		assertThat(insights.events()).hasSize(2);
+		assertThat(insights.events().get(0).type()).isEqualTo("MISSED_PENALTY");
+		assertThat(insights.events().get(0).detail()).isEqualTo("Missed Penalty");
+		assertThat(insights.events().get(1).type()).isEqualTo("PENALTY_GOAL");
+
+		server.verify();
+	}
 }

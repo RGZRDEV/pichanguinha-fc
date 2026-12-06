@@ -945,6 +945,7 @@ public class ApiFootballClient implements FootballDataProvider {
 		String detail = rawDetail != null ? rawDetail.trim().toLowerCase(Locale.ROOT) : "";
 		return switch (type) {
 			case "goal" -> {
+				if (detail.contains("missed")) yield "MISSED_PENALTY";
 				if (detail.contains("own goal")) yield "OWN_GOAL";
 				if (detail.contains("penalty")) yield "PENALTY_GOAL";
 				yield "GOAL";
