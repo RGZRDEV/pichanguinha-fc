@@ -30,7 +30,8 @@ class AdaptivePollingSchedulerTest {
 				new AppProperties.Provider("football-data", comps,
 						new AppProperties.Provider.FootballData("https://example.test", "token"),
 						new AppProperties.Provider.ApiFootball("https://v3.football.api-sports.io", ""),
-						new AppProperties.Provider.Polling(enabled, liveMs, idleMs))
+						new AppProperties.Provider.Polling(enabled, liveMs, idleMs)),
+				null
 		);
 	}
 

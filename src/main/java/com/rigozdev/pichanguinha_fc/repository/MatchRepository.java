@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface MatchRepository extends JpaRepository<Match, Long> {
 
@@ -72,5 +74,17 @@ public interface MatchRepository extends JpaRepository<Match, Long> {
 			Collection<MatchStatus> statuses,
 			Instant start,
 			Instant end
+	);
+
+	@EntityGraph(attributePaths = {"competition", "season", "homeTeam", "awayTeam"})
+	@Query("""
+			SELECT m FROM Match m
+			WHERE m.provider = :provider
+			  AND (m.homeTeam.id IN :teamIds OR m.awayTeam.id IN :teamIds)
+			ORDER BY m.utcDate ASC
+			""")
+	List<Match> findByProviderAndTeamIdsOrderByUtcDateAsc(
+			@Param("provider") String provider,
+			@Param("teamIds") Collection<Long> teamIds
 	);
 }
