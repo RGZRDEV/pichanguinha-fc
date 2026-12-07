@@ -6,7 +6,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "app")
 public record AppProperties(
 		Security security,
-		Provider provider
+		Provider provider,
+		Auth auth
 ) {
 	public record Security(
 			String adminApiKey,
@@ -42,4 +43,12 @@ public record AppProperties(
 				long idleIntervalMs
 		) {}
 	}
+
+	public record Auth(
+			String jwksUrl,
+			String issuer,
+			String audience,
+			String publicKeyPem,
+			long jwksCacheMinutes
+	) {}
 }
