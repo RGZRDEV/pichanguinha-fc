@@ -2,6 +2,20 @@
 
 Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
 
+## [0.6.0] - 2026-12-06
+
+### Added
+- **Resource Server JWT RS256 + JWKS y módulo de Equipos Favoritos (`Fase 4`):**
+  - `JwksJwtVerifier` + `JwtAuthFilter` + `AuthPrincipal`: verificación stateless de tokens Bearer RS256 emitidos por `pichanguinha-auth` mediante `/.well-known/jwks.json` (carga perezosa no bloqueante al arranque, caché configurable de 10 min, recarga automática ante rotación de `kid` y respaldo opcional vía `APP_AUTH_PUBLIC_KEY_PEM`).
+  - Migración Flyway `V3__create_user_favorites.sql` con tabla `user_favorite_teams(id, user_id, team_id, created_at)` y restricción única `(user_id, team_id)`.
+  - Nuevo endpoint público `GET /api/v1/teams?q=...&limit=...` (`TeamController`) para búsqueda de clubes del proveedor activo por nombre o sigla.
+  - Nuevos endpoints autenticados bajo `/api/v1/me/favorites/**` (`FavoritesController` + `FavoritesService`): `GET /teams`, `PUT /teams/{teamId}` (idempotente), `DELETE /teams/{teamId}` (`204`, idempotente) y `GET /matches` con carga en lote de estadísticas (sin N+1).
+  - Cobertura de integración en `FavoritesAndJwtResourceServerTest` (`52/52` tests en verde).
+
+### Changed
+- `SecurityConfig`: habilita `GET /api/v1/teams/**` como público, protege `/api/v1/me/**` con Bearer JWT RS256, permite acceso a `/api/v1/admin/**` tanto con `X-API-Key` como con Bearer JWT con rol `ADMIN`, y amplía CORS a métodos `GET, POST, PUT, PATCH, DELETE, OPTIONS` y cabecera `Authorization`.
+- `OpenApiConfig`: registra el esquema `BearerAuth` junto a `ApiKeyAuth`.
+
 ## [0.5.2] - 2026-12-06
 
 ### Fixed

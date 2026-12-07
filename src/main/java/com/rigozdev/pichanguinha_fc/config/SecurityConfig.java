@@ -1,5 +1,6 @@
 package com.rigozdev.pichanguinha_fc.config;
 
+import com.rigozdev.pichanguinha_fc.security.JwksJwtVerifier;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,15 +26,18 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
 	private final AppProperties appProperties;
+	private final JwksJwtVerifier jwksJwtVerifier;
 
-	public SecurityConfig(AppProperties appProperties) {
+	public SecurityConfig(AppProperties appProperties, JwksJwtVerifier jwksJwtVerifier) {
 		this.appProperties = appProperties;
+		this.jwksJwtVerifier = jwksJwtVerifier;
 	}
 
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 		var rateLimitFilter = new RateLimitFilter(appProperties.security().rateLimit().requestsPerMinute());
 		var apiKeyAuthFilter = new ApiKeyAuthFilter(appProperties.security().adminApiKey());
+		var jwtAuthFilter = new JwtAuthFilter(jwksJwtVerifier);
 
 		return http
 				.csrf(AbstractHttpConfigurer::disable)
@@ -49,7 +53,7 @@ public class SecurityConfig {
 							response.setStatus(HttpStatus.UNAUTHORIZED.value());
 							response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
 							response.getWriter().write("""
-									{"type":"about:blank","title":"Unauthorized","status":401,"detail":"Valid X-API-Key header is required."}
+									{"type":"about:blank","title":"Unauthorized","status":401,"detail":"Authentication is required (Bearer JWT or X-API-Key)."}
 									""");
 						})
 						.accessDeniedHandler((request, response, accessDeniedException) -> {
@@ -68,24 +72,28 @@ public class SecurityConfig {
 								"/api/v1/competitions/**",
 								"/api/v1/matches/**",
 								"/api/v1/standings/**",
+								"/api/v1/teams",
+								"/api/v1/teams/**",
 								"/api/v1/stream/**",
 								"/v3/api-docs",
 								"/v3/api-docs/**",
 								"/swagger-ui.html",
 								"/swagger-ui/**"
 						).permitAll()
+						.requestMatchers("/api/v1/me/**").authenticated()
 						.requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
 						.anyRequest().denyAll()
 				)
 				.addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
 				.addFilterBefore(apiKeyAuthFilter, UsernamePasswordAuthenticationFilter.class)
+				.addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
 				.build();
 	}
 
 	@Bean
 	public UserDetailsService userDetailsService() {
 		return username -> {
-			throw new UsernameNotFoundException("Interactive user login is disabled; use X-API-Key for admin endpoints.");
+			throw new UsernameNotFoundException("Interactive user login is handled by pichanguinha-auth.");
 		};
 	}
 
@@ -94,8 +102,8 @@ public class SecurityConfig {
 		CorsConfiguration config = new CorsConfiguration();
 		List<String> origins = appProperties.security().corsAllowedOrigins();
 		config.setAllowedOrigins(origins != null && !origins.isEmpty() ? origins : List.of("http://localhost:5173"));
-		config.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
-		config.setAllowedHeaders(List.of("Content-Type", "X-API-Key", "Cache-Control", "Last-Event-ID"));
+		config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+		config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-API-Key", "Cache-Control", "Last-Event-ID"));
 		config.setExposedHeaders(List.of("Retry-After"));
 		config.setAllowCredentials(false);
 		config.setMaxAge(3600L);

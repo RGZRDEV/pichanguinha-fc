@@ -7,12 +7,15 @@
 - **Última actualización:** 2026-12-06 (desde macOS)
 - **Estado de Git:**
   - Rama activa: `develop` (sincronizada con `origin/develop` y `main`)
-  - Última release estable en `main`: **`v0.5.2`**
-  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`, `feat/api-football-provider`, `fix/standings-finished-reconciliation`, `fix/live-match-events-sync`
-- **Último hito:** Release **`v0.5.2`** desplegada a `main` corrigiendo la invalidación de caché de eventos en `MatchInsightsService` ante cambios de marcador/estado o goles faltantes (TTL dinámico de 5 s) y la distinción de `MISSED_PENALTY` en `ApiFootballClient` (`48/48` tests en verde).
+  - Última release estable en `main`: **`v0.6.0`**
+  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`, `feat/api-football-provider`, `fix/standings-finished-reconciliation`, `fix/live-match-events-sync`, `feat/jwt-resource-server-favorites`
+- **Último hito:** Release **`v0.6.0`** (Fase 4 del plan de cuentas) integrando verificación stateless de JWT RS256 vía JWKS de `pichanguinha-auth`, Flyway `V3__create_user_favorites.sql`, búsqueda de clubes (`GET /api/v1/teams`) y CRUD de favoritos + agenda (`52/52` tests en verde).
 
 ## Completado Recientemente
 
+- **`v0.6.0` — Resource Server JWT RS256 + Equipos Favoritos (`feat/jwt-resource-server-favorites`):**
+  - `security/JwksJwtVerifier.java` + `config/JwtAuthFilter.java` + `config/SecurityConfig.java`: validación de Access Tokens RS256 vía `/.well-known/jwks.json` con recarga perezosa y caché en memoria, CORS extendido para `PUT`/`DELETE`/`Authorization` y soporte dual `X-API-Key` o JWT `ADMIN` en `/api/v1/admin/**`.
+  - `db/migration/V3__create_user_favorites.sql` + `FavoritesService` + `TeamController` + `FavoritesController`: búsqueda pública de equipos y gestión idempotente de favoritos/partidos por `user_id` (`52/52` tests en verde).
 - **`v0.5.2` — Invalidación inmediata de eventos de gol en Centro del Partido (`fix/live-match-events-sync`):**
   - `src/main/java/com/rigozdev/pichanguinha_fc/service/MatchInsightsService.java` + `ApiFootballClient.java`: invalidación inmediata de `detailCache` al cambiar `homeScore`, `awayScore` o `status`, TTL corto de `5 s` cuando faltan eventos de gol respecto al marcador, y mapeo explícito de `MISSED_PENALTY`.
   - `src/test/java/com/rigozdev/pichanguinha_fc/service/MatchInsightsServiceTest.java` + `ApiFootballClientTest.java`: cobertura completa (`48/48` tests en verde).
@@ -30,13 +33,8 @@
 
 ## En Progreso / Pendientes Priorizados
 
-### P0 — Próximo Hito Funcional (Plan Listo, Pendiente de Aprobación)
-- **Módulo de cuentas de usuario, Auth (JWT + Refresh `HttpOnly` + 2FA + Recovery), favoritos y roles (`feat/auth-accounts` desde `develop`):**
-  - Plan completo en `docs/plans/auth-accounts-plan.md`.
-  - **3 decisiones pendientes de confirmar al retomar:**
-    1. Proxy REST `/api/:path*` → Railway en `vercel.json` para cookies `HttpOnly` `SameSite=Lax` (manteniendo SSE directo a Railway).
-    2. Proveedor de email para recuperación en producción (`LoggingEmailSender` en local + **Resend** por HTTPS en Railway vs SMTP).
-    3. Ritmo de entrega: 3 fases seguidas en `feat/auth-accounts` vs entrega/prueba fase por fase.
+### P0 — Próximo Hito Funcional
+- **Fase 5 de `docs/plans/auth-accounts-plan.md`:** recuperación de contraseña (`LoggingEmailSender` / `Resend`) y 2FA TOTP en `pichanguinha-auth` + `pichanguinha-fc-web`, además del despliegue de `pichanguinha-auth` en Railway y configuración de `APP_AUTH_JWKS_URL` en producción.
 
 ### P2 — Calidad y CI/CD
 - Agregar GitHub Actions (`.github/workflows/ci.yml`) en `pichanguinha-fc` ejecutando `./gradlew test` (ya contemplado dentro del plan `docs/plans/auth-accounts-plan.md`).
