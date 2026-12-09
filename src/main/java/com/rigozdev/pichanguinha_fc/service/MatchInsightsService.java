@@ -47,6 +47,7 @@ public class MatchInsightsService {
 	private final CompetitionRepository competitionRepository;
 	private final ProviderRegistry providerRegistry;
 	private final DtoMapper dtoMapper;
+	private final BroadcastCatalogService broadcastCatalogService;
 	private final Clock clock;
 
 	private final Map<Long, CachedMatchDetail> detailCache = new ConcurrentHashMap<>();
@@ -58,9 +59,10 @@ public class MatchInsightsService {
 			MatchStatisticRepository matchStatisticRepository,
 			CompetitionRepository competitionRepository,
 			ProviderRegistry providerRegistry,
-			DtoMapper dtoMapper
+			DtoMapper dtoMapper,
+			BroadcastCatalogService broadcastCatalogService
 	) {
-		this(matchRepository, matchStatisticRepository, competitionRepository, providerRegistry, dtoMapper, Clock.systemUTC());
+		this(matchRepository, matchStatisticRepository, competitionRepository, providerRegistry, dtoMapper, broadcastCatalogService, Clock.systemUTC());
 	}
 
 	MatchInsightsService(
@@ -71,11 +73,24 @@ public class MatchInsightsService {
 			DtoMapper dtoMapper,
 			Clock clock
 	) {
+		this(matchRepository, matchStatisticRepository, competitionRepository, providerRegistry, dtoMapper, new BroadcastCatalogService(), clock);
+	}
+
+	MatchInsightsService(
+			MatchRepository matchRepository,
+			MatchStatisticRepository matchStatisticRepository,
+			CompetitionRepository competitionRepository,
+			ProviderRegistry providerRegistry,
+			DtoMapper dtoMapper,
+			BroadcastCatalogService broadcastCatalogService,
+			Clock clock
+	) {
 		this.matchRepository = matchRepository;
 		this.matchStatisticRepository = matchStatisticRepository;
 		this.competitionRepository = competitionRepository;
 		this.providerRegistry = providerRegistry;
 		this.dtoMapper = dtoMapper;
+		this.broadcastCatalogService = broadcastCatalogService;
 		this.clock = clock;
 	}
 
@@ -106,7 +121,8 @@ public class MatchInsightsService {
 				events,
 				external.map(ExternalMatchInsights::lineups).orElse(List.of()),
 				external.map(ExternalMatchInsights::recentForm).orElse(List.of()),
-				now
+				now,
+				broadcastCatalogService.resolveForMatch(match)
 		);
 
 		boolean incompleteGoals = hasMissingGoalEvents(match, events);

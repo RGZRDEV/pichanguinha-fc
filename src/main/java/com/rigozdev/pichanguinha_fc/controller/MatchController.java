@@ -1,9 +1,11 @@
 package com.rigozdev.pichanguinha_fc.controller;
 
 import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse;
+import com.rigozdev.pichanguinha_fc.dto.MatchHighlightsResponse;
 import com.rigozdev.pichanguinha_fc.dto.MatchResponse;
 import com.rigozdev.pichanguinha_fc.service.MatchInsightsService;
 import com.rigozdev.pichanguinha_fc.service.QueryService;
+import com.rigozdev.pichanguinha_fc.service.YouTubeHighlightsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -22,10 +24,16 @@ public class MatchController {
 
 	private final QueryService queryService;
 	private final MatchInsightsService matchInsightsService;
+	private final YouTubeHighlightsService highlightsService;
 
-	public MatchController(QueryService queryService, MatchInsightsService matchInsightsService) {
+	public MatchController(
+			QueryService queryService,
+			MatchInsightsService matchInsightsService,
+			YouTubeHighlightsService highlightsService
+	) {
 		this.queryService = queryService;
 		this.matchInsightsService = matchInsightsService;
+		this.highlightsService = highlightsService;
 	}
 
 	@GetMapping("/live")
@@ -79,5 +87,24 @@ public class MatchController {
 			@PathVariable Long id
 	) {
 		return matchInsightsService.getMatchDetail(id);
+	}
+
+	@GetMapping("/{id}/media")
+	@Operation(
+			summary = "Obtener resumen en YouTube del partido (solo finalizados)",
+			description = """
+					**Finalidad:** consultar bajo demanda el resumen en YouTube cuando el usuario abre la pestaña **Resumen** de un partido finalizado.
+					**Qué hace por dentro:** devuelve `NOT_FINISHED` sin llamadas externas si el partido aún no termina; si ya finalizó (`FINISHED`), consulta primero la caché en PostgreSQL (`match_media_cache`), busca en YouTube Data API v3 si está configurada y entrega siempre un enlace directo de respaldo (`searchFallbackUrl`).
+					"""
+	)
+	@ApiResponses({
+			@ApiResponse(responseCode = "200", description = "Estado de resumen obtenido"),
+			@ApiResponse(responseCode = "404", description = "Partido no encontrado")
+	})
+	public MatchHighlightsResponse getMatchMedia(
+			@Parameter(description = "ID interno del partido", example = "1")
+			@PathVariable Long id
+	) {
+		return highlightsService.getHighlights(id);
 	}
 }
