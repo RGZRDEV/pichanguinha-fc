@@ -45,7 +45,10 @@ public class HealthController {
 	@GetMapping
 	@Operation(
 			summary = "Consultar estado de salud del backend",
-			description = "Retorna el estado operativo del servicio, versión de build desplegada, proveedor activo, cantidad de partidos en vivo, telemetría del polling y clientes SSE conectados."
+			description = """
+					**Finalidad:** healthcheck operativo usado por Docker, Railway y el desarrollador para verificar que el backend está arriba y saber qué proveedor de fútbol está leyendo.
+					**Qué devuelve:** estado `UP`, versión desplegada, proveedor activo (`api-football`, `espn`, `football-data` o `simulated`), cantidad de partidos en vivo actuales, conexiones SSE abiertas y telemetría del scheduler adaptativo.
+					"""
 	)
 	@ApiResponse(responseCode = "200", description = "Servicio operativo")
 	public Map<String, Object> health() {

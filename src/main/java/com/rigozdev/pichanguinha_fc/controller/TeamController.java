@@ -27,7 +27,10 @@ public class TeamController {
 	@GetMapping
 	@Operation(
 			summary = "Buscar equipos por nombre o sigla",
-			description = "Busca clubes sincronizados en PostgreSQL para el proveedor activo filtrando de forma case-insensitive por `name`, `shortName` o `tla`. Si se omite `q`, retorna los primeros equipos ordenados alfabéticamente."
+			description = """
+					**Finalidad:** impulsar el buscador de clubes dentro de la página `/favoritos` para que el usuario encuentre cualquier equipo y pueda seguirlo con `★`.
+					**Cómo funciona:** busca en PostgreSQL únicamente dentro de los clubes del proveedor activo (case-insensitive) por `name`, `shortName` o `tla`. Si `q` viene vacío, lista los primeros clubes ordenados alfabéticamente según `limit`.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Listado de clubes obtenido"),
