@@ -21,7 +21,9 @@ public record MatchDetailResponse(
 		@Schema(description = "Instante UTC en que se consultó o refrescó la caché de este detalle.", example = "2026-12-08T22:15:00Z")
 		Instant fetchedAt,
 		@Schema(description = "Canales oficiales de TV y streaming donde ver el partido (prioridad Chile, respaldo LATAM).", nullable = true)
-		MatchBroadcastResponse broadcast
+		MatchBroadcastResponse broadcast,
+		@Schema(description = "Resumen en YouTube ya activo en caché o curado por Admin para partidos finalizados (solo lectura, sin consumo de cuota).", nullable = true)
+		MatchHighlightsResponse highlights
 ) {
 	public MatchDetailResponse(
 			MatchResponse match,
@@ -32,7 +34,34 @@ public record MatchDetailResponse(
 			List<TeamRecentForm> recentForm,
 			Instant fetchedAt
 	) {
-		this(match, venueInfo, statCategories, events, lineups, recentForm, fetchedAt, null);
+		this(match, venueInfo, statCategories, events, lineups, recentForm, fetchedAt, null, null);
+	}
+
+	public MatchDetailResponse(
+			MatchResponse match,
+			GameInfo venueInfo,
+			List<StatCategory> statCategories,
+			List<TimelineEvent> events,
+			List<TeamLineup> lineups,
+			List<TeamRecentForm> recentForm,
+			Instant fetchedAt,
+			MatchBroadcastResponse broadcast
+	) {
+		this(match, venueInfo, statCategories, events, lineups, recentForm, fetchedAt, broadcast, null);
+	}
+
+	public MatchDetailResponse withHighlights(MatchHighlightsResponse activeHighlights) {
+		return new MatchDetailResponse(
+				match,
+				venueInfo,
+				statCategories,
+				events,
+				lineups,
+				recentForm,
+				fetchedAt,
+				broadcast,
+				activeHighlights
+		);
 	}
 	@Schema(description = "Datos del recinto deportivo y terna arbitral.")
 	public record GameInfo(

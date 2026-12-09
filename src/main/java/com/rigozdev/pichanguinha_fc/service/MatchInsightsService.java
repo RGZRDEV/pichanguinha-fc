@@ -8,6 +8,7 @@ import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse;
 import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.StatCategory;
 import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.StatMetric;
 import com.rigozdev.pichanguinha_fc.dto.MatchDetailResponse.TimelineEvent;
+import com.rigozdev.pichanguinha_fc.dto.MatchHighlightsResponse;
 import com.rigozdev.pichanguinha_fc.dto.MatchResponse;
 import com.rigozdev.pichanguinha_fc.dto.MatchStatisticResponse;
 import com.rigozdev.pichanguinha_fc.entity.Competition;
@@ -48,6 +49,7 @@ public class MatchInsightsService {
 	private final ProviderRegistry providerRegistry;
 	private final DtoMapper dtoMapper;
 	private final BroadcastCatalogService broadcastCatalogService;
+	private final YouTubeHighlightsService highlightsService;
 	private final Clock clock;
 
 	private final Map<Long, CachedMatchDetail> detailCache = new ConcurrentHashMap<>();
@@ -60,9 +62,19 @@ public class MatchInsightsService {
 			CompetitionRepository competitionRepository,
 			ProviderRegistry providerRegistry,
 			DtoMapper dtoMapper,
-			BroadcastCatalogService broadcastCatalogService
+			BroadcastCatalogService broadcastCatalogService,
+			YouTubeHighlightsService highlightsService
 	) {
-		this(matchRepository, matchStatisticRepository, competitionRepository, providerRegistry, dtoMapper, broadcastCatalogService, Clock.systemUTC());
+		this(
+				matchRepository,
+				matchStatisticRepository,
+				competitionRepository,
+				providerRegistry,
+				dtoMapper,
+				broadcastCatalogService,
+				highlightsService,
+				Clock.systemUTC()
+		);
 	}
 
 	MatchInsightsService(
@@ -73,7 +85,16 @@ public class MatchInsightsService {
 			DtoMapper dtoMapper,
 			Clock clock
 	) {
-		this(matchRepository, matchStatisticRepository, competitionRepository, providerRegistry, dtoMapper, new BroadcastCatalogService(), clock);
+		this(
+				matchRepository,
+				matchStatisticRepository,
+				competitionRepository,
+				providerRegistry,
+				dtoMapper,
+				new BroadcastCatalogService(),
+				null,
+				clock
+		);
 	}
 
 	MatchInsightsService(
@@ -85,12 +106,35 @@ public class MatchInsightsService {
 			BroadcastCatalogService broadcastCatalogService,
 			Clock clock
 	) {
+		this(
+				matchRepository,
+				matchStatisticRepository,
+				competitionRepository,
+				providerRegistry,
+				dtoMapper,
+				broadcastCatalogService,
+				null,
+				clock
+		);
+	}
+
+	MatchInsightsService(
+			MatchRepository matchRepository,
+			MatchStatisticRepository matchStatisticRepository,
+			CompetitionRepository competitionRepository,
+			ProviderRegistry providerRegistry,
+			DtoMapper dtoMapper,
+			BroadcastCatalogService broadcastCatalogService,
+			YouTubeHighlightsService highlightsService,
+			Clock clock
+	) {
 		this.matchRepository = matchRepository;
 		this.matchStatisticRepository = matchStatisticRepository;
 		this.competitionRepository = competitionRepository;
 		this.providerRegistry = providerRegistry;
 		this.dtoMapper = dtoMapper;
 		this.broadcastCatalogService = broadcastCatalogService;
+		this.highlightsService = highlightsService;
 		this.clock = clock;
 	}
 
@@ -101,7 +145,7 @@ public class MatchInsightsService {
 		Instant now = clock.instant();
 		CachedMatchDetail cached = detailCache.get(matchId);
 		if (isCacheEntryValid(cached, match, now)) {
-			return cached.value();
+			return attachCachedHighlight(cached.value(), match);
 		}
 
 		MatchResponse matchDto = dtoMapper.toMatch(match, matchStatisticRepository.findByMatchId(match.getId()));
@@ -122,7 +166,8 @@ public class MatchInsightsService {
 				external.map(ExternalMatchInsights::lineups).orElse(List.of()),
 				external.map(ExternalMatchInsights::recentForm).orElse(List.of()),
 				now,
-				broadcastCatalogService.resolveForMatch(match)
+				broadcastCatalogService.resolveForMatch(match),
+				null
 		);
 
 		boolean incompleteGoals = hasMissingGoalEvents(match, events);
@@ -130,7 +175,15 @@ public class MatchInsightsService {
 		detailCache.put(matchId, new CachedMatchDetail(
 				response, now, match.getStatus(), match.getHomeScore(), match.getAwayScore(), incompleteGoals
 		));
-		return response;
+		return attachCachedHighlight(response, match);
+	}
+
+	private MatchDetailResponse attachCachedHighlight(MatchDetailResponse response, Match match) {
+		if (highlightsService == null || match.getStatus() != MatchStatus.FINISHED) {
+			return response;
+		}
+		MatchHighlightsResponse activeHighlight = highlightsService.findCachedActiveHighlight(match).orElse(null);
+		return activeHighlight != null ? response.withHighlights(activeHighlight) : response;
 	}
 
 	public CompetitionLeadersResponse getCompetitionLeaders(String competitionCode) {
