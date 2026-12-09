@@ -2,6 +2,16 @@
 
 Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
 
+## [0.7.0] - 2026-12-09
+
+### Added
+- **Guía de canales "Dónde ver" (Chile / LATAM) y resúmenes YouTube bajo demanda (`feat/broadcasts-and-youtube-highlights`):**
+  - Migración Flyway [`V4__create_match_media_and_broadcasts.sql`](./src/main/resources/db/migration/V4__create_match_media_and_broadcasts.sql) creando `match_media_cache` y `match_broadcast_overrides`.
+  - [`BroadcastCatalogService.java`](./src/main/java/com/rigozdev/pichanguinha_fc/service/BroadcastCatalogService.java): resuelve derechos por competición priorizando **Chile (`CL`)** y usando **Latinoamérica (`LATAM`)** para torneos regionales como `MLS`, con soporte de overrides manuales por partido; expuesto dentro de `MatchDetailResponse` (`broadcast`).
+  - [`YouTubeHighlightsService.java`](./src/main/java/com/rigozdev/pichanguinha_fc/service/YouTubeHighlightsService.java) y `GET /api/v1/matches/{id}/media` en [`MatchController.java`](./src/main/java/com/rigozdev/pichanguinha_fc/controller/MatchController.java): protegido para activarse únicamente en partidos `FINISHED`, con caché permanente en PostgreSQL, búsqueda opcional vía YouTube Data API v3 (`YOUTUBE_API_KEY`) y fallback inteligente directo a YouTube.
+  - [`AdminMatchMediaController.java`](./src/main/java/com/rigozdev/pichanguinha_fc/controller/AdminMatchMediaController.java): endpoints `PUT`/`DELETE /api/v1/admin/matches/{id}/media` y `/broadcast` protegidos por `ADMIN` o `X-API-Key` y documentados en Swagger.
+  - Cobertura unitaria añadida en [`BroadcastAndYouTubeServiceTest.java`](./src/test/java/com/rigozdev/pichanguinha_fc/service/BroadcastAndYouTubeServiceTest.java).
+
 ## [0.6.2] - 2026-12-08
 
 ### Documentation & OpenAPI
