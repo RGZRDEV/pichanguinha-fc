@@ -4,15 +4,21 @@
 
 ## Estado Actual
 
-- **Última actualización:** 2026-12-06 (desde macOS)
+- **Última actualización:** 2026-12-08 (desde macOS)
 - **Estado de Git:**
   - Rama activa: `develop` (sincronizada con `origin/develop` y `main`)
-  - Última release estable en `main`: **`v0.6.0`**
-  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`, `feat/api-football-provider`, `fix/standings-finished-reconciliation`, `fix/live-match-events-sync`, `feat/jwt-resource-server-favorites`
-- **Último hito:** Release **`v0.6.0`** (Fase 4 del plan de cuentas) integrando verificación stateless de JWT RS256 vía JWKS de `pichanguinha-auth`, Flyway `V3__create_user_favorites.sql`, búsqueda de clubes (`GET /api/v1/teams`) y CRUD de favoritos + agenda (`52/52` tests en verde).
+  - Última release estable en `main`: **`v0.6.1`**
+  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`, `feat/api-football-provider`, `fix/standings-finished-reconciliation`, `fix/live-match-events-sync`, `feat/jwt-resource-server-favorites`, `docs/swagger-and-environments`
+- **Entornos en vivo:**
+  - Producción (`main`): `https://api.pichanguinha.dev` (`v0.6.x`, `api-football` Pro + `Postgres` + JWKS `https://auth.pichanguinha.dev/.well-known/jwks.json`)
+  - Swagger UI: `https://api.pichanguinha.dev/swagger-ui.html`
+- **Último hito:** Release **`v0.6.1`** enriqueciendo OpenAPI/Swagger (`OpenApiConfig`, `TeamController`, `FavoritesController`, `AdminSyncController`, `CompetitionController`) y actualizando `README.md`, `DEPLOY.md` y `docs/ENVIRONMENTS.md`.
 
 ## Completado Recientemente
 
+- **`v0.6.1` — Swagger descriptivo + Estrategia de Entornos (`docs/swagger-and-environments`):**
+  - OpenAPI 3 con servidores auto-detectados, descripción de arquitectura y `@ApiResponses` completos en endpoints de equipos, favoritos y administración (`52/52` tests en verde).
+  - Documentación completa de Local, Staging (`develop`) y Producción (`main`) en `README.md`, `DEPLOY.md` y `docs/ENVIRONMENTS.md`.
 - **`v0.6.0` — Resource Server JWT RS256 + Equipos Favoritos (`feat/jwt-resource-server-favorites`):**
   - `security/JwksJwtVerifier.java` + `config/JwtAuthFilter.java` + `config/SecurityConfig.java`: validación de Access Tokens RS256 vía `/.well-known/jwks.json` con recarga perezosa y caché en memoria, CORS extendido para `PUT`/`DELETE`/`Authorization` y soporte dual `X-API-Key` o JWT `ADMIN` en `/api/v1/admin/**`.
   - `db/migration/V3__create_user_favorites.sql` + `FavoritesService` + `TeamController` + `FavoritesController`: búsqueda pública de equipos y gestión idempotente de favoritos/partidos por `user_id` (`52/52` tests en verde).
