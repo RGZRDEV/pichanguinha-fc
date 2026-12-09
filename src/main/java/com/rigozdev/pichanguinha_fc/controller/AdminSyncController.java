@@ -37,7 +37,10 @@ public class AdminSyncController {
 	@PostMapping("/sync/competitions/{code}")
 	@Operation(
 			summary = "Sincronizar competición completa",
-			description = "Consulta el proveedor activo (`api-football`, `espn`, `football-data` o `simulated`) para actualizar competición, temporada, partidos y tabla de posiciones en PostgreSQL."
+			description = """
+					**Finalidad:** forzar manualmente la descarga completa de una liga (equipos, partidos de la temporada y tabla de posiciones) sin esperar al ciclo automático de `AdaptivePollingScheduler`.
+					**Seguridad:** requiere `X-API-Key` (`ApiKeyAuth`) o un Bearer JWT con rol `ADMIN`.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Sincronización ejecutada"),
@@ -57,7 +60,9 @@ public class AdminSyncController {
 	@PostMapping("/sync/live")
 	@Operation(
 			summary = "Sincronizar partidos en vivo",
-			description = "Actualiza los partidos en juego de todas las competiciones seguidas y publica eventos SSE cuando detecta cambios."
+			description = """
+					**Finalidad:** disparar bajo demanda una lectura inmediata de todos los partidos actualmente en juego a través del proveedor activo y emitir eventos SSE si algún marcador cambió.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Sincronización en vivo ejecutada"),
@@ -72,7 +77,10 @@ public class AdminSyncController {
 	@PostMapping("/simulator/tick")
 	@Operation(
 			summary = "Disparar tick del simulador en vivo",
-			description = "Avanza los partidos del proveedor simulado (solo en modo `simulated`), persiste los cambios en PostgreSQL y emite eventos SSE inmediatos."
+			description = """
+					**Finalidad:** herramienta de pruebas y demos para simular goles en vivo al instante cuando el backend corre con `APP_PROVIDER_MODE=simulated` (en local o Staging).
+					**Efecto:** avanza minutos/marcadores del proveedor simulado, guarda el nuevo resultado en PostgreSQL y dispara un evento SSE `match-update` para que lo veas aparecer automáticamente en el navegador sin recargar.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Tick ejecutado"),

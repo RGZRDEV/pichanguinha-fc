@@ -38,7 +38,10 @@ public class CompetitionController {
 	@GetMapping
 	@Operation(
 			summary = "Listar competiciones disponibles",
-			description = "Devuelve todas las competiciones sincronizadas en PostgreSQL ordenadas alfabéticamente."
+			description = """
+					**Finalidad:** poblar el menú de ligas (sidebar/selector) al abrir `pichanguinha-fc-web`.
+					**Qué devuelve:** todas las competiciones configuradas y sincronizadas en PostgreSQL (`PL`, `CLI`, `CHI`, `ARG`, `MLS`, `PD`, `CL`, `SA`, `BL1`) ordenadas alfabéticamente con su jornada actual y escudo.
+					"""
 	)
 	@ApiResponse(responseCode = "200", description = "Listado de competiciones obtenido")
 	public List<CompetitionResponse> listCompetitions() {
@@ -48,7 +51,10 @@ public class CompetitionController {
 	@GetMapping("/{code}/matches")
 	@Operation(
 			summary = "Listar partidos de una competición",
-			description = "Retorna los partidos de la competición indicada con filtros opcionales por estado o jornada."
+			description = """
+					**Finalidad:** alimentar las vistas `/` (Inicio) y `/liga/:code` con el calendario y marcadores de la liga elegida.
+					**Cómo funciona:** lee los partidos desde PostgreSQL filtrando por el proveedor activo y permite filtrar opcionalmente por `status` (`IN_PLAY`, `SCHEDULED`, `FINISHED`) o número de jornada (`matchday`).
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Listado de partidos obtenido"),
@@ -69,7 +75,10 @@ public class CompetitionController {
 	@GetMapping("/{code}/standings")
 	@Operation(
 			summary = "Obtener tabla de posiciones de una competición",
-			description = "Devuelve la tabla de posiciones de la temporada activa (incluyendo grupos/conferencias, zonas de clasificación y reconciliación inmediata tras partidos recién finalizados)."
+			description = """
+					**Finalidad:** mostrar la tabla de clasificación en `/liga/:code` (incluyendo grupos de Champions/Libertadores o conferencias de MLS y colores de zona).
+					**Qué hace por dentro:** devuelve la tabla de la temporada activa y **reconcilia al instante** puntos, PJ, GF/GC y diferencia de goles si hubo partidos `FINISHED` recientes antes de la siguiente sincronización del proveedor.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Tabla de posiciones obtenida"),
@@ -86,7 +95,10 @@ public class CompetitionController {
 	@GetMapping("/{code}/leaders")
 	@Operation(
 			summary = "Obtener goleadores y asistidores de una competición",
-			description = "Retorna el ranking de máximos goleadores y asistidores de la competición indicada (con caché TTL de 30 min)."
+			description = """
+					**Finalidad:** poblar las tarjetas de «Goleadores» y «Asistidores» dentro de `/liga/:code`.
+					**Cómo funciona:** consulta al proveedor activo y almacena los resultados en caché durante 30 minutos para no consumir cuota externa innecesariamente.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Ranking de goleadores y asistidores obtenido"),

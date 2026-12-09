@@ -7,15 +7,17 @@
 - **Última actualización:** 2026-12-08 (desde macOS)
 - **Estado de Git:**
   - Rama activa: `develop` (sincronizada con `origin/develop` y `main`)
-  - Última release estable en `main`: **`v0.6.1`**
-  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`, `feat/api-football-provider`, `fix/standings-finished-reconciliation`, `fix/live-match-events-sync`, `feat/jwt-resource-server-favorites`, `docs/swagger-and-environments`
+  - Última release estable en `main`: **`v0.6.2`**
+  - Ramas publicadas en GitHub: `feat/standings-groups-zones`, `feat/match-center-and-stats`, `fix/backend-p1-optimizations`, `fix/football-data-production-polling`, `feat/api-football-provider`, `fix/standings-finished-reconciliation`, `fix/live-match-events-sync`, `feat/jwt-resource-server-favorites`, `docs/swagger-and-environments`, `docs/didactic-onboarding-swagger`
 - **Entornos en vivo:**
   - Producción (`main`): `https://api.pichanguinha.dev` (`v0.6.x`, `api-football` Pro + `Postgres` + JWKS `https://auth.pichanguinha.dev/.well-known/jwks.json`)
   - Swagger UI: `https://api.pichanguinha.dev/swagger-ui.html`
-- **Último hito:** Release **`v0.6.1`** enriqueciendo OpenAPI/Swagger (`OpenApiConfig`, `TeamController`, `FavoritesController`, `AdminSyncController`, `CompetitionController`) y actualizando `README.md`, `DEPLOY.md` y `docs/ENVIRONMENTS.md`.
+- **Último hito:** Release **`v0.6.2`** con documentación didáctica multi-dispositivo (`README.md`, `docs/ENVIRONMENTS.md`) y anotación OpenAPI/Swagger completa de los 9 DTOs de respuesta (incluyendo records internos) y 7 controladores (`52/52` tests en verde).
 
 ## Completado Recientemente
 
+- **`v0.6.2` — Onboarding didáctico + Swagger completo (`docs/didactic-onboarding-swagger`):**
+  - `@Schema` completo en todos los DTOs de respuesta (`MatchDetailResponse` y sus 8 records internos incluidos) + `@Operation` enriquecido en todos los controladores + `README.md` multiplataforma (macOS/Linux y Windows PowerShell).
 - **`v0.6.1` — Swagger descriptivo + Estrategia de Entornos (`docs/swagger-and-environments`):**
   - OpenAPI 3 con servidores auto-detectados, descripción de arquitectura y `@ApiResponses` completos en endpoints de equipos, favoritos y administración (`52/52` tests en verde).
   - Documentación completa de Local, Staging (`develop`) y Producción (`main`) en `README.md`, `DEPLOY.md` y `docs/ENVIRONMENTS.md`.

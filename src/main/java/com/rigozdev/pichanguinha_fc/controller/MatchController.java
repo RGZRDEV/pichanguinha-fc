@@ -31,7 +31,10 @@ public class MatchController {
 	@GetMapping("/live")
 	@Operation(
 			summary = "Listar todos los partidos en vivo",
-			description = "Retorna todos los partidos actualmente en estado IN_PLAY o PAUSED en todas las ligas seguidas."
+			description = """
+					**Finalidad:** poblar la vista `/en-vivo` y el contador «En Vivo» del encabezado superior apenas carga el frontend.
+					**Qué devuelve:** partidos del proveedor activo que actualmente están en curso (`IN_PLAY` o en descanso `PAUSED`) en cualquiera de las 9 ligas seguidas.
+					"""
 	)
 	@ApiResponse(responseCode = "200", description = "Partidos en vivo obtenidos")
 	public List<MatchResponse> getLiveMatches() {
@@ -41,7 +44,10 @@ public class MatchController {
 	@GetMapping("/{id}")
 	@Operation(
 			summary = "Obtener detalle de un partido por ID",
-			description = "Retorna marcador, equipos y estadísticas persistidas para un partido específico."
+			description = """
+					**Finalidad:** consulta puntual de un partido específico (marcador, estado, minuto y estadísticas resumidas) mediante su ID interno de PostgreSQL.
+					**Cuándo usarlo:** útil en integraciones o para refrescar una tarjeta puntual sin descargar toda la jornada.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Partido encontrado"),
@@ -58,7 +64,10 @@ public class MatchController {
 	@GetMapping("/{id}/details")
 	@Operation(
 			summary = "Obtener Match Center completo del partido",
-			description = "Retorna estadísticas agrupadas (ataque, pases, defensa, disciplina), cronología de eventos, alineaciones con formación táctica, ficha del estadio/árbitro y previa de últimos 5 partidos (con caché TTL)."
+			description = """
+					**Finalidad:** alimentar el modal **Match Center** cuando el usuario hace clic sobre cualquier partido en la web.
+					**Qué hace por dentro:** combina el partido base desde PostgreSQL con estadísticas agrupadas (ataque, pases, defensa, disciplina), cronología de goles/tarjetas/cambios, alineaciones con formación táctica, estadio/árbitro y forma reciente (últimos 5 partidos), usando caché inteligente para cuidar la cuota del proveedor.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Match Center obtenido"),
