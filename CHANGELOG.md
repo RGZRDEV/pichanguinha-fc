@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
 
+## [0.6.1] - 2026-12-08
+
+### Documentation & OpenAPI
+- **Swagger UI / OpenAPI 3 descriptivo (`docs/swagger-and-environments`):**
+  - `OpenApiConfig`: descripción enriquecida (9 ligas, proveedores, SSE, reconciliación de tablas, Resource Server RS256/JWKS, RFC 7807) y lista de `servers` (`/`, `https://api.pichanguinha.dev`, `http://localhost:8080`).
+  - Anotaciones ampliadas con `@Operation`, `@Parameter`, `@ApiResponses` y `@SecurityRequirements` en `TeamController`, `FavoritesController`, `AdminSyncController` (soporte dual `ApiKeyAuth` y `BearerAuth` `ADMIN`) y `CompetitionController` (`BL1`, caché de 30 min, zonas/reconciliación), con verificación ampliada en `SecurityAndApiIntegrationTest`.
+- **Documentación de arquitectura y entornos:** actualizados `README.md`, `DEPLOY.md` y creado [`docs/ENVIRONMENTS.md`](./docs/ENVIRONMENTS.md) separando Local, Staging (`develop`) y Producción (`main`).
+
 ## [0.6.0] - 2026-12-06
 
 ### Added

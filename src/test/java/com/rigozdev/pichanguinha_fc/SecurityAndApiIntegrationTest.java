@@ -148,7 +148,10 @@ class SecurityAndApiIntegrationTest {
 				.andExpect(jsonPath("$.info.title", is("Pichanguinha FC API")))
 				.andExpect(jsonPath("$.info.version", notNullValue()))
 				.andExpect(jsonPath("$.components.securitySchemes.ApiKeyAuth.name", is("X-API-Key")))
-				.andExpect(jsonPath("$.paths['/api/v1/health']", notNullValue()));
+				.andExpect(jsonPath("$.components.securitySchemes.BearerAuth.scheme", is("bearer")))
+				.andExpect(jsonPath("$.paths['/api/v1/health']", notNullValue()))
+				.andExpect(jsonPath("$.paths['/api/v1/teams']", notNullValue()))
+				.andExpect(jsonPath("$.paths['/api/v1/me/favorites/teams']", notNullValue()));
 
 		mockMvc.perform(get("/swagger-ui/index.html"))
 				.andExpect(status().isOk());
