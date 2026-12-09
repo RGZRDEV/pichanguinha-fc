@@ -105,6 +105,22 @@ public class YouTubeHighlightsService {
 		this.clock = clock;
 	}
 
+	@Transactional(readOnly = true)
+	public Optional<MatchHighlightsResponse> findCachedActiveHighlight(Match match) {
+		if (match == null || match.getStatus() != MatchStatus.FINISHED || match.getId() == null) {
+			return Optional.empty();
+		}
+		Optional<MatchMediaCache> cachedOpt = mediaCacheRepository.findById(match.getId());
+		if (cachedOpt.isEmpty()) {
+			return Optional.empty();
+		}
+		MatchMediaCache cached = cachedOpt.get();
+		if (cached.getYoutubeVideoId() == null || cached.getYoutubeVideoId().isBlank()) {
+			return Optional.empty();
+		}
+		return Optional.of(toResponse(match.getId(), cached, buildSearchFallbackUrl(match)));
+	}
+
 	@Transactional
 	public MatchHighlightsResponse getHighlights(Long matchId) {
 		Match match = matchRepository.findWithDetailsById(matchId)
