@@ -19,8 +19,21 @@ public record MatchDetailResponse(
 		@Schema(description = "Últimos 5 partidos disputados por cada equipo (previa de rendimiento).")
 		List<TeamRecentForm> recentForm,
 		@Schema(description = "Instante UTC en que se consultó o refrescó la caché de este detalle.", example = "2026-12-08T22:15:00Z")
-		Instant fetchedAt
+		Instant fetchedAt,
+		@Schema(description = "Canales oficiales de TV y streaming donde ver el partido (prioridad Chile, respaldo LATAM).", nullable = true)
+		MatchBroadcastResponse broadcast
 ) {
+	public MatchDetailResponse(
+			MatchResponse match,
+			GameInfo venueInfo,
+			List<StatCategory> statCategories,
+			List<TimelineEvent> events,
+			List<TeamLineup> lineups,
+			List<TeamRecentForm> recentForm,
+			Instant fetchedAt
+	) {
+		this(match, venueInfo, statCategories, events, lineups, recentForm, fetchedAt, null);
+	}
 	@Schema(description = "Datos del recinto deportivo y terna arbitral.")
 	public record GameInfo(
 			@Schema(description = "Nombre del estadio.", example = "Estadio Monumental")
