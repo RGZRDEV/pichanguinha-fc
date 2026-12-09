@@ -1,69 +1,69 @@
-# Pichanguinha FC — Backend API
+# Pichanguinha FC — Core Backend API
 
-Backend en **Java 25 + Spring Boot 4.2 + PostgreSQL 16 (Docker)** para ingerir, almacenar en una base de datos relacional estructurada y transmitir **en tiempo real (SSE)** resultados, estadísticas y tablas de posiciones de ligas de fútbol (Premier League, CONMEBOL Libertadores, La Liga, Champions League, Serie A).
+Backend en **Java 25 + Spring Boot 4.2 + PostgreSQL 16/18** que ingiere, consolida y transmite **en tiempo real (SSE)** resultados, estadísticas, Match Center completo, tablas de posiciones con reconciliación inmediata y seguimiento de equipos favoritos para **9 competiciones**.
 
-## 🌐 Demo en Producción
+## Entornos en Producción
 
 | Componente | URL en producción | Plataforma |
 | :--- | :--- | :--- |
-| **Aplicación Web (Frontend)** | https://pichanguinha-fc-web.vercel.app | Vercel |
-| **API Health Check** | https://pichanguinha-fc-production.up.railway.app/api/v1/health | Railway |
-| **Competiciones (JSON)** | https://pichanguinha-fc-production.up.railway.app/api/v1/competitions | Railway + PostgreSQL 16 |
-| **Partidos en Vivo (JSON)** | https://pichanguinha-fc-production.up.railway.app/api/v1/matches/live | Railway + PostgreSQL 16 |
+| **Aplicación Web (Frontend)** | https://www.pichanguinha.dev | Vercel |
+| **Core API Health Check** | https://api.pichanguinha.dev/api/v1/health | Railway (`Postgres`) |
+| **Swagger UI (OpenAPI)** | https://api.pichanguinha.dev/swagger-ui.html | Railway |
+| **Microservicio Auth** | https://auth.pichanguinha.dev/api/v1/health | Railway (`PostgresAuth`) |
+| **JWKS Público (`RS256`)** | https://auth.pichanguinha.dev/.well-known/jwks.json | Railway |
 
-- **Repositorio Frontend:** https://github.com/RGZRDEV/pichanguinha-fc-web
-- **Guía de despliegue y entornos:** [`DEPLOY.md`](./DEPLOY.md)
+- **Frontend Web:** https://github.com/RGZRDEV/pichanguinha-fc-web
+- **Servicio Auth:** https://github.com/RGZRDEV/pichanguinha-auth
+- **Guía de despliegue y variables:** [`DEPLOY.md`](./DEPLOY.md)
+- **Estrategia de entornos (Local / Staging / Producción):** [`docs/ENVIRONMENTS.md`](./docs/ENVIRONMENTS.md)
 
-## Stack tecnológico
+## Competiciones Soportadas
 
-- **Lenguaje / Runtime:** Java 25 (compila y corre también sobre JDK 26)
-- **Framework:** Spring Boot 4.2.0 (`webmvc`, `data-jpa`, `flyway`, `security`, `validation`)
-- **Base de datos:** PostgreSQL 16 + Adminer (via Docker Compose) + Migraciones Flyway (`V1__init_schema.sql`)
-- **Tiempo real:** Polling adaptativo en backend + Push inmediato por **Server-Sent Events (`text/event-stream`)** después del commit en PostgreSQL
-- **Seguridad:** Spring Security 7 stateless, CORS estricto, Rate Limiting por IP, cabeceras seguras y endpoints `/api/v1/admin/**` protegidos por `X-API-Key`
+`PL` (Premier League) · `CLI` (CONMEBOL Libertadores) · `CHI` (Liga de Primera Chile) · `ARG` (Liga Profesional Argentina) · `MLS` (Major League Soccer) · `PD` (La Liga) · `CL` (UEFA Champions League) · `SA` (Serie A) · `BL1` (Bundesliga).
 
-## Variables de entorno requeridas
+## Arquitectura y Capacidades Clave
 
-Define estas variables en tu entorno local copiando `.env.example` a `.env` (nunca subas `.env` con secretos reales al repositorio).
-Para la guía completa de entornos (pruebas vs producción) y despliegue en **Railway + Vercel**, revisa [`DEPLOY.md`](./DEPLOY.md) y `.env.production.example`.
+- **Proveedores intercambiables:** `api-football` (API-Football v3 Pro en producción con stats avanzadas/`xG`, alineaciones y eventos), `espn` (datos reales sin API key en desarrollo local), `football-data` (v4 gratuito) y `simulated` (demo interactiva).
+- **Tiempo real (`SSE`) + Polling adaptativo:** `AdaptivePollingScheduler` alterna entre modo `LIVE`, `KICKOFF_WATCH` e `IDLE`, emitiendo eventos `match-update` y `standings-update` por `text/event-stream` después del commit en PostgreSQL.
+- **Reconciliación post-partido (`StandingsReconciliationService`):** proyecta al instante puntos, goles y posición al finalizar un partido aunque el proveedor externo tarde en consolidar `/standings`, evitando doble conteo al detectar `playedGames > baseline`.
+- **Resource Server `RS256` vía JWKS:** `JwksJwtVerifier` + `JwtAuthFilter` validan Access Tokens de `pichanguinha-auth` de forma perezosa y stateless sin bloquear el arranque.
+- **Migraciones Flyway (`V1..V3`):** esquema base (`V1`), zonas y grupos (`V2`), y `user_favorite_teams` (`V3`).
+- **Seguridad:** CORS estricto, cabeceras seguras, rate limiting por IP, límites SSE concurrentes y errores **RFC 7807 (`application/problem+json`)**.
 
-| Variable | Descripción |
-| :--- | :--- |
-| `POSTGRES_DB` | Nombre de la base de datos (ej. `pichanguinha_fc`) |
-| `POSTGRES_USER` | Usuario de PostgreSQL |
-| `POSTGRES_PASSWORD` | Contraseña de PostgreSQL (obligatoria) |
-| `APP_ADMIN_API_KEY` | Clave secreta para el header `X-API-Key` en `/api/v1/admin/**` |
-| `CORS_ALLOWED_ORIGINS` | Orígenes permitidos (ej. `http://localhost:5173`) |
-| `APP_PROVIDER_MODE` | Proveedor activo: `espn`, `football-data` o `simulated` |
-| `APP_TRACKED_COMPETITIONS` | Códigos separados por coma (ej. `PL,CLI,PD,CL,SA`) |
-| `FOOTBALL_DATA_API_KEY` | Token opcional si usas `APP_PROVIDER_MODE=football-data` |
+## Mapa de Endpoints (`/api/v1`)
 
-## Puesta en marcha local
-
-### 1. Levantar PostgreSQL y Adminer con Docker
-```powershell
-docker compose up -d
-docker compose ps
-```
-- **PostgreSQL:** `localhost:5432`
-- **Adminer (UI web para ver tablas y SQL):** `http://localhost:8081`
-
-### 2. Ejecutar tests y arrancar el backend
-```powershell
-.\gradlew.bat test
-.\gradlew.bat bootRun
-```
-
-## Endpoints principales
-
-| Método | Ruta | Acceso | Descripción |
+| Método | Ruta | Seguridad | Descripción |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/health` | Público | Estado del servicio, proveedor activo y conexiones SSE |
-| `GET` | `/api/v1/competitions` | Público | Lista de ligas almacenadas en PostgreSQL |
-| `GET` | `/api/v1/competitions/{code}/matches` | Público | Partidos y estadísticas por liga (`?status=`, `?matchday=`) |
-| `GET` | `/api/v1/competitions/{code}/standings` | Público | Tabla de posiciones actualizada |
-| `GET` | `/api/v1/matches/live` | Público | Todos los partidos en juego |
-| `GET` | `/api/v1/stream/matches?competition={code}` | Público | Stream **SSE** en tiempo real (`match-update`, `standings-update`) |
-| `POST` | `/api/v1/admin/sync/competitions/{code}` | `X-API-Key` | Fuerza sincronización completa de una liga |
-| `POST` | `/api/v1/admin/sync/live` | `X-API-Key` | Fuerza sincronización de partidos en vivo |
-| `POST` | `/api/v1/admin/simulator/tick?forceGoal=true` | `X-API-Key` | Avanza el simulador en vivo (solo modo `simulated`) |
+| `GET` | `/api/v1/health` | Público | Estado, versión, proveedor activo, `liveMatches`, `sseClients` y telemetría de polling |
+| `GET` | `/api/v1/competitions` | Público | Lista de ligas sincronizadas en PostgreSQL |
+| `GET` | `/api/v1/competitions/{code}/matches` | Público | Partidos y estadísticas (`?status=`, `?matchday=`) |
+| `GET` | `/api/v1/competitions/{code}/standings` | Público | Tabla oficial reconciliada (con grupos y zonas) |
+| `GET` | `/api/v1/competitions/{code}/leaders` | Público | Máximos goleadores y asistidores (caché 30 min) |
+| `GET` | `/api/v1/matches/live` | Público | Todos los partidos actualmente en juego |
+| `GET` | `/api/v1/matches/{id}` | Público | Ficha básica de un partido |
+| `GET` | `/api/v1/matches/{id}/details` | Público | Match Center completo (estadísticas, cronología de goles/tarjetas, alineaciones, previa) |
+| `GET` | `/api/v1/teams?q=...&limit=25` | Público | Búsqueda de clubes sincronizados por nombre o sigla |
+| `GET` | `/api/v1/stream/matches?competition=` | Público | Stream **SSE** (`connected`, `match-update`, `standings-update`) |
+| `GET` | `/api/v1/me/favorites/teams` | Bearer JWT | Equipos favoritos del usuario autenticado |
+| `PUT` | `/api/v1/me/favorites/teams/{teamId}` | Bearer JWT | Agrega equipo a favoritos (idempotente) |
+| `DELETE` | `/api/v1/me/favorites/teams/{teamId}` | Bearer JWT | Quita equipo de favoritos (idempotente) |
+| `GET` | `/api/v1/me/favorites/matches` | Bearer JWT | Agenda y marcadores de equipos seguidos |
+| `POST` | `/api/v1/admin/sync/competitions/{code}` | `X-API-Key` o JWT `ADMIN` | Sincroniza una liga completa |
+| `POST` | `/api/v1/admin/sync/live` | `X-API-Key` o JWT `ADMIN` | Sincroniza partidos en vivo |
+| `POST` | `/api/v1/admin/simulator/tick` | `X-API-Key` o JWT `ADMIN` | Avanza simulación (solo modo `simulated`) |
+
+## Puesta en Marcha Local
+
+1. Copia `.env.example` a `.env` (ignorado por Git; nunca subas credenciales reales).
+2. Levanta PostgreSQL 16 + Adminer con Docker:
+   ```bash
+   docker compose up -d
+   docker compose ps
+   ```
+   - PostgreSQL: `localhost:5432` · Adminer: `http://localhost:8081`
+3. Ejecuta tests y arranca el backend:
+   ```bash
+   ./gradlew test
+   ./gradlew bootRun
+   ```
+   - API: `http://localhost:8080/api/v1/health` · Swagger UI: `http://localhost:8080/swagger-ui.html`

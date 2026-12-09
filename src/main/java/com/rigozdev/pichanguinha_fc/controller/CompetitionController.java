@@ -56,7 +56,7 @@ public class CompetitionController {
 			@ApiResponse(responseCode = "404", description = "Competición no encontrada")
 	})
 	public List<MatchResponse> getMatches(
-			@Parameter(description = "Código de competición (ej. PL, CLI, CHI, ARG, MLS, PD, CL, SA)", example = "PL")
+			@Parameter(description = "Código de competición (ej. PL, CLI, CHI, ARG, MLS, PD, CL, SA, BL1)", example = "PL")
 			@PathVariable @Pattern(regexp = "^[A-Za-z0-9_-]{2,16}$") String code,
 			@Parameter(description = "Filtrar por estado de partido")
 			@RequestParam(required = false) MatchStatus status,
@@ -69,7 +69,7 @@ public class CompetitionController {
 	@GetMapping("/{code}/standings")
 	@Operation(
 			summary = "Obtener tabla de posiciones de una competición",
-			description = "Devuelve la tabla de posiciones de la temporada activa para la competición indicada."
+			description = "Devuelve la tabla de posiciones de la temporada activa (incluyendo grupos/conferencias, zonas de clasificación y reconciliación inmediata tras partidos recién finalizados)."
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Tabla de posiciones obtenida"),
@@ -77,7 +77,7 @@ public class CompetitionController {
 			@ApiResponse(responseCode = "404", description = "Competición o temporada activa no encontrada")
 	})
 	public List<StandingResponse> getStandings(
-			@Parameter(description = "Código de competición (ej. PL, CHI, ARG, MLS)", example = "CHI")
+			@Parameter(description = "Código de competición (ej. PL, CHI, ARG, MLS, BL1)", example = "CHI")
 			@PathVariable @Pattern(regexp = "^[A-Za-z0-9_-]{2,16}$") String code
 	) {
 		return queryService.getStandingsByCompetition(code);
@@ -86,7 +86,7 @@ public class CompetitionController {
 	@GetMapping("/{code}/leaders")
 	@Operation(
 			summary = "Obtener goleadores y asistidores de una competición",
-			description = "Retorna el ranking de máximos goleadores y asistidores de la competición indicada (con caché TTL de 15 min)."
+			description = "Retorna el ranking de máximos goleadores y asistidores de la competición indicada (con caché TTL de 30 min)."
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Ranking de goleadores y asistidores obtenido"),
@@ -94,7 +94,7 @@ public class CompetitionController {
 			@ApiResponse(responseCode = "404", description = "Competición no encontrada")
 	})
 	public CompetitionLeadersResponse getLeaders(
-			@Parameter(description = "Código de competición (ej. PL, CHI, ARG, MLS)", example = "PL")
+			@Parameter(description = "Código de competición (ej. PL, CHI, ARG, MLS, BL1)", example = "PL")
 			@PathVariable @Pattern(regexp = "^[A-Za-z0-9_-]{2,16}$") String code
 	) {
 		return matchInsightsService.getCompetitionLeaders(code);
