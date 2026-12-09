@@ -38,7 +38,10 @@ public class FavoritesController {
 	@GetMapping("/teams")
 	@Operation(
 			summary = "Listar equipos favoritos del usuario",
-			description = "Retorna los clubes seguidos por el `userId` (`sub` del Bearer JWT) ordenados del más reciente al más antiguo."
+			description = """
+					**Finalidad:** cargar la lista de clubes con estrella `★` al iniciar sesión y en la vista `/favoritos`.
+					**Seguridad stateless:** valida el Access Token JWT `RS256` usando la llave pública JWKS de `pichanguinha-auth`, extrae el `sub` (`userId`) y consulta la tabla `user_favorite_teams` ordenada del seguimiento más reciente al más antiguo.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Listado de equipos favoritos obtenido"),
@@ -51,7 +54,10 @@ public class FavoritesController {
 	@PutMapping("/teams/{teamId}")
 	@Operation(
 			summary = "Agregar un equipo a favoritos (idempotente)",
-			description = "Asocia el equipo `teamId` al usuario autenticado en `user_favorite_teams`. Si ya existía, responde `200` sin duplicar."
+			description = """
+					**Finalidad:** guardar un club como favorito cuando el usuario presiona la estrella `☆ → ★` en la tabla de posiciones, el Match Center o `/favoritos`.
+					**Idempotencia:** inserta la relación `(userId, teamId)` en `user_favorite_teams`; si ya estaba marcado como favorito, responde `200` sin duplicar filas.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Equipo agregado o ya presente en favoritos"),
@@ -70,7 +76,10 @@ public class FavoritesController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@Operation(
 			summary = "Quitar un equipo de favoritos (idempotente)",
-			description = "Elimina el seguimiento del equipo `teamId` para el usuario autenticado."
+			description = """
+					**Finalidad:** dejar de seguir un club cuando el usuario apaga la estrella `★ → ☆` en la web.
+					**Idempotencia:** elimina la fila correspondiente en `user_favorite_teams` y devuelve `204 No Content` incluso si ya no existía.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "204", description = "Equipo removido de favoritos"),
@@ -87,7 +96,10 @@ public class FavoritesController {
 	@GetMapping("/matches")
 	@Operation(
 			summary = "Listar partidos de los equipos favoritos del usuario",
-			description = "Devuelve todos los partidos del proveedor activo donde juegue alguno de los equipos seguidos por el usuario, ordenados por fecha e incluyendo estadísticas en lote (sin N+1)."
+			description = """
+					**Finalidad:** construir la agenda personalizada de `/favoritos` combinando los partidos pasados, en vivo y próximos de todos los equipos seguidos por el usuario.
+					**Rendimiento:** filtra por proveedor activo, ordena por fecha y carga las estadísticas de todos los partidos en una sola consulta en lote (evita el problema N+1).
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Agenda de partidos favoritos obtenida"),

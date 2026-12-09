@@ -29,7 +29,15 @@ public class LiveStreamController {
 	@GetMapping(value = "/matches", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
 	@Operation(
 			summary = "Suscribirse al stream SSE de marcadores",
-			description = "Abre un flujo `text/event-stream` que emite eventos `connected`, `match-update`, `standings-update` y heartbeats cada 25 segundos."
+			description = """
+					**Finalidad:** entregar goles, cambios de minuto y actualizaciones de tabla al navegador **en tiempo real** sin que la web tenga que recargar ni hacer polling manual cada segundo.
+					**Cómo funciona:** mantiene abierta una conexión HTTP estándar `Server-Sent Events` (`text/event-stream`). Emite:
+					- `connected`: confirmación inicial al suscribirse.
+					- `match-update`: cada vez que cambia un marcador, minuto o estado (gol, inicio, descanso, final).
+					- `standings-update`: cuando un cambio impacta la tabla de posiciones.
+					- `heartbeat`: pulso cada 25 segundos para evitar que proxies o balanceadores cierren la conexión inactiva.
+					**Nota:** en Swagger UI la petición queda escuchando indefinidamente; para probarlo usa `curl -N http://localhost:8080/api/v1/stream/matches`.
+					"""
 	)
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Stream SSE establecido"),

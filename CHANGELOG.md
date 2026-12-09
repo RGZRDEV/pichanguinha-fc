@@ -2,6 +2,17 @@
 
 Todos los cambios relevantes del backend se documentan en este archivo usando [Semantic Versioning](https://semver.org/) independiente respecto al frontend. El prefijo de contrato REST (`/api/v1`) se mantiene estable para cambios retrocompatibles.
 
+## [0.6.2] - 2026-12-08
+
+### Documentation & OpenAPI
+- **Swagger / OpenAPI ultra-descriptivo (`docs/didactic-onboarding-swagger`):**
+  - Anotados con `@Schema(description, example)` los **9 DTOs de respuesta** y sus records internos (`CompetitionResponse`, `TeamResponse`, `MatchResponse`, `MatchStatisticResponse`, `StandingResponse`, `MatchDetailResponse` + 8 records internos, `CompetitionLeadersResponse` + `PlayerLeader`, `SyncSummaryResponse`, `LiveEventPayload`).
+  - Enriquecido `OpenApiConfig` con mapa de los 3 repositorios y guía paso a paso **"Cómo probar esta API desde Swagger UI"** (públicos, `BearerAuth` para favoritos, `ApiKeyAuth`/`ADMIN` para administración y `curl -N` para SSE).
+  - Ampliadas las descripciones `@Operation` en los **7 controladores** (`HealthController`, `CompetitionController`, `MatchController`, `LiveStreamController`, `TeamController`, `FavoritesController`, `AdminSyncController`) explicando finalidad, consumo desde el frontend e internos (caché, reconciliación, SSE, JWKS).
+- **Onboarding didáctico multi-dispositivo:**
+  - Reescrito [`README.md`](./README.md) con diagrama Mermaid, explicación accesible del flujo de datos, requisitos (JDK 25, Docker + Adminer), guía paso a paso para macOS/Linux y Windows PowerShell, glosario de variables/proveedores y tabla de troubleshooting.
+  - Actualizado [`docs/ENVIRONMENTS.md`](./docs/ENVIRONMENTS.md) y [`docs/HANDOFF.md`](./docs/HANDOFF.md).
+
 ## [0.6.1] - 2026-12-08
 
 ### Documentation & OpenAPI
