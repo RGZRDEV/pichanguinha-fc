@@ -162,4 +162,32 @@ class BroadcastAndYouTubeServiceTest {
 		assertThat(curated.youtubeVideoId()).isEqualTo("abc123DEF45");
 		assertThat(curated.source()).isEqualTo("ADMIN_CURATED");
 	}
+
+	@Test
+	void findsCachedActiveHighlightWithoutCallingYouTubeAndSkipsNegativeOrNonFinished() {
+		Match upcoming = buildMatch(301L, "PL", MatchStatus.SCHEDULED);
+		assertThat(highlightsService.findCachedActiveHighlight(upcoming)).isEmpty();
+
+		Match finishedMiss = buildMatch(302L, "PL", MatchStatus.FINISHED);
+		when(mediaCacheRepository.findById(302L)).thenReturn(Optional.of(new MatchMediaCache(
+				302L, null, null, null, null, false, "SEARCH_FALLBACK", NOW
+		)));
+		assertThat(highlightsService.findCachedActiveHighlight(finishedMiss)).isEmpty();
+
+		Match finishedHit = buildMatch(303L, "PL", MatchStatus.FINISHED);
+		when(mediaCacheRepository.findById(303L)).thenReturn(Optional.of(new MatchMediaCache(
+				303L,
+				"xyz987ABC12",
+				"Arsenal 2-1 Chelsea | Highlights",
+				"ESPN",
+				"https://i.ytimg.com/vi/xyz987ABC12/hqdefault.jpg",
+				true,
+				"YOUTUBE_API",
+				NOW
+		)));
+		Optional<MatchHighlightsResponse> found = highlightsService.findCachedActiveHighlight(finishedHit);
+		assertThat(found).isPresent();
+		assertThat(found.get().youtubeVideoId()).isEqualTo("xyz987ABC12");
+		assertThat(found.get().embedUrl()).contains("xyz987ABC12");
+	}
 }
